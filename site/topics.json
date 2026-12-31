@@ -1,0 +1,558 @@
+[
+  {
+    "id": "A1",
+    "title": "时间与因果",
+    "question": "按下开关后，灯亮和收到消息会是同一时刻吗？",
+    "known": "V1 区分动作、观察和回执的时刻，P0 在限定材料下核对了未知与确认。",
+    "open": "并发事件和迟到消息怎样保持共同因果顺序？",
+    "state": "checked",
+    "sources": [
+      "docs/final-v1/body.md",
+      "experiments/b01/README.md"
+    ],
+    "related": [
+      "B2",
+      "D5"
+    ],
+    "checks": [
+      "P0"
+    ]
+  },
+  {
+    "id": "A2",
+    "title": "环境与物件",
+    "question": "一块木料拿去修桥，还能同时补屋顶吗？",
+    "known": "单身体环境已有物件和局部物理的设计。",
+    "open": "多方同时使用、拆分或改变物件时如何核对？",
+    "state": "design",
+    "sources": [
+      "docs/final-v1/body.md",
+      "docs/continuity/decision-path.md"
+    ],
+    "related": [
+      "D4",
+      "E2"
+    ],
+    "checks": []
+  },
+  {
+    "id": "A3",
+    "title": "无人时的变化",
+    "question": "没人回来查看，已经付出的运费还算数吗？",
+    "known": "世界约束要求无人关注时也保留已发生的后果。",
+    "open": "推迟计算时怎样区分已发生和尚未决定的事？",
+    "state": "open",
+    "sources": [
+      "docs/decisions/index.md",
+      "docs/continuity/decision-path.md"
+    ],
+    "related": [
+      "E1",
+      "E5"
+    ],
+    "checks": []
+  },
+  {
+    "id": "A4",
+    "title": "值得生活的世界",
+    "question": "除了修桥，大家能不能休息或选择做别的事？",
+    "known": "项目希望世界容纳不同个体各自的生活。",
+    "open": "怎样判断世界是否为不同生活方式留下真实空间？",
+    "state": "open",
+    "sources": [
+      "docs/decisions/index.md",
+      "docs/continuity/decision-path.md"
+    ],
+    "related": [
+      "C4",
+      "F5"
+    ],
+    "checks": []
+  },
+  {
+    "id": "B1",
+    "title": "身体能力",
+    "question": "会走路和按开关后，怎么发现哪盏灯会亮？",
+    "known": "第一版允许转向、移动和使用物品。哪个开关管哪盏灯，还得自己试。",
+    "open": "这些能力能否让个体自己发现并运用环境关系？",
+    "state": "design",
+    "sources": [
+      "docs/final-v1/body.md",
+      "docs/final-v1/loop.md"
+    ],
+    "related": [
+      "C1",
+      "C2"
+    ],
+    "checks": []
+  },
+  {
+    "id": "B2",
+    "title": "局部感知",
+    "question": "没看到一格和看见它是空的，有什么不同？",
+    "known": "P0 在限定材料下区分了未观察、已观察和回执未到。",
+    "open": "持续运行时，局部观察和迟到回执如何可靠衔接？",
+    "state": "checked",
+    "sources": [
+      "docs/final-v1/body.md",
+      "experiments/b01/README.md"
+    ],
+    "related": [
+      "A1",
+      "B5"
+    ],
+    "checks": [
+      "P0"
+    ]
+  },
+  {
+    "id": "B3",
+    "title": "行动与代价",
+    "question": "想跳过去，就一定跳成功吗？",
+    "known": "P1 在限定材料下区分了请求与实际动作，并计入恢复代价。",
+    "open": "长期连续行动中的代价和恢复是否仍能准确记录？",
+    "state": "checked",
+    "sources": [
+      "docs/final-v1/body.md",
+      "experiments/b01/p1.md"
+    ],
+    "related": [
+      "B4",
+      "C2"
+    ],
+    "checks": [
+      "P1"
+    ]
+  },
+  {
+    "id": "B4",
+    "title": "照料与避害",
+    "question": "还想继续走时，累了或缺水该怎么办？",
+    "known": "V1 设计了照料和保护的优先次序，已有局部检查。",
+    "open": "长期生活中如何平衡照料、风险和自己的目标？",
+    "state": "design",
+    "sources": [
+      "docs/final-v1/body.md",
+      "docs/final-v1/runtime.md"
+    ],
+    "related": [
+      "B3",
+      "F2"
+    ],
+    "checks": [
+      "P1"
+    ]
+  },
+  {
+    "id": "B5",
+    "title": "迟到的纠正",
+    "question": "后来才知道的消息，能改变当时的决定吗？",
+    "known": "V1 允许新证据修正之后的判断，不应让过去提前知道答案。",
+    "open": "持续并发和消息迟到时怎样保留当时依据？",
+    "state": "design",
+    "sources": [
+      "docs/final-v1/body.md",
+      "docs/final-v1/loop.md"
+    ],
+    "related": [
+      "B2",
+      "E5"
+    ],
+    "checks": [
+      "P0"
+    ]
+  },
+  {
+    "id": "C1",
+    "title": "记住关系",
+    "question": "灯亮时常听到声音，就能确定两者有关吗？",
+    "known": "V1 设计了关系记录，P2 在静态材料中做了对照。",
+    "open": "长期经历中怎样减少偶然同时发生带来的误判？",
+    "state": "checked",
+    "sources": [
+      "docs/final-v1/loop.md",
+      "experiments/b01/p2.md"
+    ],
+    "related": [
+      "C2",
+      "C3"
+    ],
+    "checks": [
+      "P2"
+    ]
+  },
+  {
+    "id": "C2",
+    "title": "学会办法",
+    "question": "做过一次有用的事，怎样知道是不是这次行动起了作用？",
+    "known": "V1 记录办法及后果，P1 和 P2 提供局部依据。",
+    "open": "怎样在连续经历中比较行动和不行动的不同后果？",
+    "state": "checked",
+    "sources": [
+      "docs/final-v1/runtime.md",
+      "experiments/b01/p1.md",
+      "experiments/b01/p2.md"
+    ],
+    "related": [
+      "B3",
+      "C1"
+    ],
+    "checks": [
+      "P1",
+      "P2"
+    ]
+  },
+  {
+    "id": "C3",
+    "title": "想起与采纳",
+    "question": "想起一段灯声，就一定想再去听吗？",
+    "known": "V1 区分取回记忆和采纳目标，P2、P3 有局部核对。",
+    "open": "个体能否在自己的连续经历中形成并修订目标？",
+    "state": "checked",
+    "sources": [
+      "docs/final-v1/loop.md",
+      "experiments/b01/p2.md",
+      "experiments/b01/p3.md"
+    ],
+    "related": [
+      "C1",
+      "C4"
+    ],
+    "checks": [
+      "P2",
+      "P3"
+    ]
+  },
+  {
+    "id": "C4",
+    "title": "愿意付出多少",
+    "question": "同样会开灯，为什么有时愿意走远路，有时不愿意？",
+    "known": "P3 的静态对照中，不同过去经历可改变甚至反转选择。",
+    "open": "这种取舍能否在个体自己产生的长期经历中形成？",
+    "state": "checked",
+    "sources": [
+      "docs/final-v1/histories.md",
+      "experiments/b01/p3.md"
+    ],
+    "related": [
+      "C3",
+      "C7"
+    ],
+    "checks": [
+      "P3"
+    ]
+  },
+  {
+    "id": "C5",
+    "title": "先看哪里",
+    "question": "去窗边看一眼，值不值得花时间？",
+    "known": "纸面推演提出观察可能改变选择，也允许保留未知。",
+    "open": "主动观察究竟给选择增加了多少信息？",
+    "state": "design",
+    "sources": [
+      "docs/final-v1/histories.md",
+      "docs/final-v1/runtime.md"
+    ],
+    "related": [
+      "B2",
+      "C6"
+    ],
+    "checks": [
+      "P4"
+    ]
+  },
+  {
+    "id": "C6",
+    "title": "换地方和办法",
+    "question": "到了新地方，还能用以前学过的办法吗？",
+    "known": "V1 有跨环境辨认和组合动作的设计与纸面推演。",
+    "open": "观察、记忆和动作组合各自能帮助多少？",
+    "state": "design",
+    "sources": [
+      "docs/final-v1/histories.md",
+      "docs/final-v1/runtime.md"
+    ],
+    "related": [
+      "C2",
+      "C5"
+    ],
+    "checks": [
+      "P4"
+    ]
+  },
+  {
+    "id": "C7",
+    "title": "放弃与修订",
+    "question": "发现原来想错了，能放弃旧判断吗？",
+    "known": "V1 区分撤回旧判断和学会相反规则，P2、P3 有局部依据。",
+    "open": "长期兴趣和承诺如何随着新经历改变？",
+    "state": "checked",
+    "sources": [
+      "docs/final-v1/loop.md",
+      "experiments/b01/p2.md",
+      "experiments/b01/p3.md"
+    ],
+    "related": [
+      "C3",
+      "C4"
+    ],
+    "checks": [
+      "P2",
+      "P3"
+    ]
+  },
+  {
+    "id": "D1",
+    "title": "提出建议",
+    "question": "我建议你送木料，就等于你答应了吗？",
+    "known": "桥的候选提案把一方建议和另一方决定分开。",
+    "open": "共享世界怎样可靠记录建议而不替对方决定？",
+    "state": "design",
+    "sources": [
+      "docs/continuity/decision-path.md"
+    ],
+    "related": [
+      "D2",
+      "D3"
+    ],
+    "checks": []
+  },
+  {
+    "id": "D2",
+    "title": "自己决定",
+    "question": "答应送木料后，交付前还能改主意吗？",
+    "known": "候选提案允许确认、撤回、拒绝或继续考虑。",
+    "open": "如何在多人并发时保留每个人真正的决定权？",
+    "state": "design",
+    "sources": [
+      "docs/continuity/decision-path.md"
+    ],
+    "related": [
+      "D1",
+      "D3"
+    ],
+    "checks": []
+  },
+  {
+    "id": "D3",
+    "title": "限定许可",
+    "question": "同意送一批木料，会不会让别人一直能拿？",
+    "known": "候选提案要求许可限定资源和期限，不能由旧承诺自动续期。",
+    "open": "许可如何与撤回及实际提交顺序对上？",
+    "state": "design",
+    "sources": [
+      "docs/continuity/decision-path.md"
+    ],
+    "related": [
+      "D2",
+      "D4"
+    ],
+    "checks": []
+  },
+  {
+    "id": "D4",
+    "title": "交付与冲突",
+    "question": "交货消息重复到了，会不会把木料交两次？",
+    "known": "候选提案要求提交前核对撤回、资源、操作编号和冲突。",
+    "open": "多人并发或失联时怎样避免重复交付又不永久阻塞？",
+    "state": "design",
+    "sources": [
+      "docs/continuity/decision-path.md"
+    ],
+    "related": [
+      "D3",
+      "D5"
+    ],
+    "checks": []
+  },
+  {
+    "id": "D5",
+    "title": "记录结果",
+    "question": "木料只送到一半，后来撤回会抹掉已送的部分吗？",
+    "known": "候选提案要求保留实际交付部分，并区分各方获知时刻。",
+    "open": "部分完成和迟到反馈怎样在共同世界中对账？",
+    "state": "design",
+    "sources": [
+      "docs/continuity/decision-path.md"
+    ],
+    "related": [
+      "A1",
+      "D4",
+      "F3"
+    ],
+    "checks": [
+      "P0"
+    ]
+  },
+  {
+    "id": "E1",
+    "title": "覆盖每个实体",
+    "question": "从没见过修桥人的船夫，他的经历也能接得上吗？",
+    "known": "世界约束要求逐一考虑所有实体，不能只看被关注的人。",
+    "open": "如果一开始就漏掉了某个实体，怎样发现它？",
+    "state": "open",
+    "sources": [
+      "docs/decisions/index.md",
+      "docs/continuity/decision-path.md"
+    ],
+    "related": [
+      "A3",
+      "E5"
+    ],
+    "checks": []
+  },
+  {
+    "id": "E2",
+    "title": "物件的延续",
+    "question": "木料被拆开又造了桥，哪些东西还延续着？",
+    "known": "现有约束要求追查物件的变化和消耗。",
+    "open": "不同类型物件的延续、新生和消耗该怎样判定？",
+    "state": "open",
+    "sources": [
+      "docs/decisions/index.md",
+      "docs/continuity/decision-path.md"
+    ],
+    "related": [
+      "A2",
+      "E5"
+    ],
+    "checks": []
+  },
+  {
+    "id": "E3",
+    "title": "决定者的延续",
+    "question": "一个读过全部档案的继任者，怎样和原来的人区分？",
+    "known": "现有反例表明同名、档案和发令权不足以证明接续。",
+    "open": "怎样用独立依据区分本人和继任者？",
+    "state": "open",
+    "sources": [
+      "docs/decisions/index.md",
+      "docs/continuity/decision-path.md"
+    ],
+    "related": [
+      "D2",
+      "E4"
+    ],
+    "checks": []
+  },
+  {
+    "id": "E4",
+    "title": "能力改变",
+    "question": "能力升级后，原来的经历还能影响自己的选择吗？",
+    "known": "逐项改变能力是工作设想，但首次识别和接续没有完整方案。",
+    "open": "如何证明新能力仍由原决定者使用并接收后果？",
+    "state": "open",
+    "sources": [
+      "docs/decisions/index.md",
+      "docs/continuity/decision-path.md"
+    ],
+    "related": [
+      "E3",
+      "E5"
+    ],
+    "checks": []
+  },
+  {
+    "id": "E5",
+    "title": "共同历史",
+    "question": "换个人来看，谁做过决定、谁付过代价还对得上吗？",
+    "known": "桥的反例要求分别记录各方决定、获知时刻和后果。",
+    "open": "中断或更正后，怎样保证各方共同历史一致？",
+    "state": "open",
+    "sources": [
+      "docs/decisions/index.md",
+      "docs/continuity/decision-path.md"
+    ],
+    "related": [
+      "A3",
+      "B5",
+      "F3"
+    ],
+    "checks": []
+  },
+  {
+    "id": "F1",
+    "title": "普通来讯",
+    "question": "没有回复消息，是没收到还是想暂时不答？",
+    "known": "现有边界区分未收到、无法回复、遗忘和主动暂缓。",
+    "open": "普通消息何时可以打断正在进行的事？",
+    "state": "open",
+    "sources": [
+      "docs/decisions/index.md"
+    ],
+    "related": [
+      "B2",
+      "F2"
+    ],
+    "checks": []
+  },
+  {
+    "id": "F2",
+    "title": "独立保护",
+    "question": "一个人安静很久，就说明系统出故障了吗？",
+    "known": "保护机制要求独立于世界和普通消息，安静不能直接视为故障。",
+    "open": "自动紧急暂停需要满足什么严格条件？",
+    "state": "open",
+    "sources": [
+      "docs/decisions/index.md"
+    ],
+    "related": [
+      "B4",
+      "F1",
+      "F3"
+    ],
+    "checks": []
+  },
+  {
+    "id": "F3",
+    "title": "中止与故障",
+    "question": "行动做到一半断了，已经发生的三步还在吗？",
+    "known": "候选设计要求保留已完成部分，迟到或重复时先核对原操作。",
+    "open": "真实停步和恢复后能否保持各方记录一致？",
+    "state": "design",
+    "sources": [
+      "docs/continuity/decision-path.md",
+      "docs/final-v1/runtime.md"
+    ],
+    "related": [
+      "D5",
+      "E5",
+      "F2"
+    ],
+    "checks": []
+  },
+  {
+    "id": "F4",
+    "title": "长期资源",
+    "question": "算力或存储不够时，过去的事情还能保留下来吗？",
+    "known": "运行设计有预算估算，约束要求不靠删除历史或跳过危险解决不足。",
+    "open": "长期运行需要多少容量，延迟会有多大？",
+    "state": "design",
+    "sources": [
+      "docs/final-v1/runtime.md",
+      "docs/final-v1/review.md"
+    ],
+    "related": [
+      "A3",
+      "F5"
+    ],
+    "checks": []
+  },
+  {
+    "id": "F5",
+    "title": "长期生活",
+    "question": "时间久了，学习、遗忘和兴趣变化会怎样影响生活？",
+    "known": "离线检查只处理给定的片段，还不能说明长期生活会怎样变化。",
+    "open": "怎样检验长期生活及多方相互影响？",
+    "state": "open",
+    "sources": [
+      "docs/final-v1/runtime.md",
+      "docs/final-v1/review.md"
+    ],
+    "related": [
+      "C7",
+      "F4"
+    ],
+    "checks": []
+  }
+]

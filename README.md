@@ -8,6 +8,8 @@
 
 第一版设计已经写成，部分机制正在做离线验证。整体架构仍在讨论。仓库里还没有持续运行的世界，也没有接入任何真实个体。
 
+**[查看项目进展与研究地图 ↗](https://fuzhu0102.github.io/genesis/)** · [实验记录](experiments/final-v1/index.md) · [本地预览与维护](site/README.md)
+
 ## 参与
 
 **不必先读完第一版，也不需要会写代码。** 可以从一个你认为我们想错了、漏掉了，或者根本不该这样问的问题开始。[发起讨论](https://github.com/fuzhu0102/genesis/issues/new) · [看看已有议题](https://github.com/fuzhu0102/genesis/issues)
