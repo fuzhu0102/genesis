@@ -2,9 +2,9 @@
 
 **只想讨论也可以。** 在 [Issues](https://github.com/fuzhu0102/genesis/issues/new/choose) 写下你读到的段落、你认为还成立的另一种解释，以及什么例子能分辨它们。只改一处错字可以直接开 PR。涉及接口、多人协作或方案取舍时，先开 Issue 说清准备改哪些文件，确认分工后再动手。
 
-## 每人一个工作区，每件事一个分支
+## 每件事一个分支，交付走 GitHub PR
 
-GitHub 上的 `fuzhu0102/genesis:main` 是公开基线。外部协作者用自己的 Fork，不需要原仓库的写权限。网页上点 **Fork → Create fork**，然后克隆自己的副本。以下命令中替换 `YOUR_LOGIN`；分支名用自己的议题，例子是完善回执文档。
+GitHub 上的 `fuzhu0102/genesis:main` 是唯一协作基线。人和编程助手遵循同一流程，不再为协作者分配固定目录和同名常驻分支。外部协作者用自己的 Fork，不需要原仓库的写权限。网页上点 **Fork → Create fork**，然后克隆自己的副本。以下命令中替换 `YOUR_LOGIN`；分支名用自己的议题，例子是完善回执文档。
 
 ```bash
 git clone https://github.com/YOUR_LOGIN/genesis.git
@@ -15,7 +15,7 @@ git switch -c docs/receipt-example upstream/main
 git status --short --branch
 ```
 
-并行做第二件事时，也可在同一个克隆里运行 `git worktree add -b research/alternative ../genesis-alternative upstream/main`。工作区共用提交历史，不能用来隔离私密数据。不要把旧的内部仓库、工作分支或历史直接推到公开 Fork。
+下一件事开始前先确认没有未提交的改动，重新执行 `git fetch upstream main`，再从 `upstream/main` 建新的议题分支。需要并行时各自在自己的 Fork 或独立克隆中工作，不共用同一份检出目录。旧内部仓库和提交历史不得直接推到公开 Fork。
 
 修改后检查 `git diff`。提交前核对 Git 作者邮箱，需要隐藏邮箱时使用 GitHub Settings → Emails 给出的 noreply 地址，并只在当前克隆中设置。下面只暂存例子中的文件：
 
@@ -40,4 +40,4 @@ git push -u origin HEAD
 1. 开 PR 只代表交付候选。其他人可以评论、复核或提出反例，不自行验收和合并。提交者不能把自己的自测当作独立验证。
 2. 梁小余按 PR 最新提交核对实际差异、受影响接口和证据，记录通过、退修或暂缓及理由。补交改变了受审内容就重新核对。讨论需要解决；不能验证的部分保留为未决。外部代码先检查再决定是否隔离测试，不在有凭据、私有材料的环境自动运行。
 3. 由梁小余通过仓库维护账号 `@fuzhu0102` 对已核对的提交执行 **Squash and merge**，再核对 `main`、合并提交和 PR 状态。维护者自己的 PR 也要保留复核依据，不以自己的 GitHub 批准票代替审查。仓库不自动合并。
-4. 内部工作区继续在各自分支交付，由整合者从最新公开基线另开分支，仅带入审核过的公开差异，走同样的 PR 流程。公开变更回到内部时按 PR 和提交逐项核对。合并不会改变已冻结的实验版本，也不授予执行权限。
+4. 交接凭据是 PR 链接、受审提交和验证结果。没有推送权限的助手把候选差异交给维护者审查，维护者只代提交可公开的内容，仍走 PR。旧的本地提交只供追溯，不能替代 PR。合并不会改变已冻结的实验版本，也不授予执行权限。
