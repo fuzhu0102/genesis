@@ -1,0 +1,42 @@
+# Linked Git worktrees live under the main checkout only.
+/worktrees/
+# Local history contains private conversations, backups and third-party material.
+/archive/
+/.bak/
+/private/
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.pfx
+# Local runs, model weights, state and data
+/runs/
+/data/
+/models/
+/checkpoints/
+/experiments/**/outputs/
+*.gguf
+*.safetensors
+*.ckpt
+*.pt
+*.sqlite*
+*.log
+# Local environments and editor files
+.venv/
+__pycache__/
+.pytest_cache/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+*.db
+*.bin
+*.ndjson
+*.jsonl
+*.bak
+*.zip
+*.patch
+*.diff
+*.bundle
