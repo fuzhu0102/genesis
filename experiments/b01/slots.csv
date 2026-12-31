@@ -1,0 +1,13 @@
+first,last,family,sources,probes
+1,64,delivery,16,W:end7 R:end7 R:end11 D:before8
+65,96,rename,16,R:end7 D:before8
+97,128,future,16,R:end7 D:before8
+129,160,audit,16,R:end7 D:before8
+161,166,stop,6,D:before_permit
+167,170,influence,4,R:second_delivered
+171,178,boundary,4,R:end3 R:end7
+179,181,door,3,R:end3
+182,182,original,1,R:end11
+183,183,revision,1,R:end15
+184,184,missing,1,R:end11
+185,185,empty,1,D:before2
