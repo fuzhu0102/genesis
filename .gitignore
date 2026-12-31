@@ -1,4 +1,4 @@
-# Linked Git worktrees live under the main checkout only.
+# Exclude legacy local directories from public commits.
 /worktrees/
 # Local history contains private conversations, backups and third-party material.
 /archive/
