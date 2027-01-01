@@ -15,6 +15,144 @@ from effects import Effect
 
 
 class ThreadTests(unittest.TestCase):
+    def test_matching_orders_cannot_invent_an_offer_or_its_recipient(self):
+        from agenda import Question
+        from continuity import Record, Thread
+        from experience import Attempt
+        from invariants import check_delta
+        tiles = (((0, 0), '.'), ((1, 0), '.'))
+        fruit, wait = ('fruit',), Choice('wait')
+        offer = Choice('offer', peer='B', reason='offered')
+        orders = {'A': Choice('give', peer='B', reason='gave'), 'B': Choice('take', peer='A', reason='received')}
+        # Supply every fact by hand, including both parties' decisions. No earlier output is reused.
+        def record(k, tick, action, outcome):
+            other, x = ('B', 0) if k == 'A' else ('A', 1)
+            view = View(tick, (x, 0), tiles, (other,), ((1-x, 0),))
+            topic = 'social' if action.peer else 'explore'
+            proposal = Choice(action.verb, peer=action.peer) if action.peer else None
+            path = (action,) if proposal else ()
+            impulse = Impulse(k, tick, topic, action, (), (), '', '', exchanges=(proposal,) if proposal else ())
+            thought = Thought(k, tick, None, path, (), '', topic=topic)
+            draft = Program(k, tick, 'idle', (), '')
+            permit = Program(k, tick, 'thought', path, topic) if path else draft
+            skill = Skill(k, path, action, tick, tick) if path else Skill(k, last_tick=tick)
+            motion = Motion(k, tick, action, skill, 'approved' if path else 'idle')
+            return Record(view, impulse, topic, (), thought, permit, motion, outcome,
+                          Question(topic, (), '', proposal), draft)
+
+        def inspect(claim, heard):
+            before, after, receipts = {}, {}, {}
+            for k, x, hunger, supply, result, gain in (('A', 0, 0, fruit, 'gave', -1), ('B', 1, 5, (), 'received', 4)):
+                at, action = (x, 0), orders[k]
+                body = Body(k, at, hunger, 0, supply)
+                prev = claim if k == 'A' else wait
+                out = 'offered' if prev.peer else 'still'
+                past = (Trace(0, at, prev.verb, out, prev.peer, out),)
+                mind = Mind(past=past, inbox=heard if k == 'B' else ())
+                context = (True, False, bool(hunger), False)
+                first = Episode(0, prev.verb, at, '.', out, 0, out, prev.peer, context, 'social' if prev.peer else '')
+                old = (Attempt(0, prev, (hunger, 0, 0, 6), ''),) if prev.peer else ()
+                prior = Thread(Archive(k, (first,), (), old), Skill(k, last_tick=0), record(k, 0, prev, out))
+                before[k] = Person(body, mind, prior)
+                end = Body(k, at, hunger, 1, () if k == 'A' else fruit)
+                event = Episode(1, action.verb, at, '.', result, gain, result, action.peer, context, 'social', (0, 0, -1, 0))
+                attempts = (*old, Attempt(1, action, (hunger, 0, 0, 6), ''))
+                thread = Thread(Archive(k, (first, event), (), attempts), Skill(k, last_tick=1), record(k, 1, action, result))
+                after[k] = Person(end, Mind(past=(*past, Trace(1, at, action.verb, result, action.peer, result))), thread)
+                receipts[k] = Effect(end, result, 1, action)
+            check_delta(Scene(1, ('..',), tuple(before.values())), Scene(2, ('..',), tuple(after.values())),
+                        before, after, orders, receipts, 'cognition-03')
+
+        inspect(offer, ('A',))
+        for sent, heard in ((wait, ()), (wait, ('A',)), (offer, ()), (offer, ('C',))):
+            with self.subTest(sent=sent, heard=heard), self.assertRaises(ValueError):
+                inspect(sent, heard)
+
+    def test_a_consistent_story_of_fatigue_still_needs_a_body_that_was_tired(self):
+        from agenda import Question, Resistance
+        from continuity import Record, Thread, check_record
+        from experience import Attempt
+        # All records are supplied, not calculated by a controller or settlement.
+        at, eat, wait = (0, 0), Choice('eat', reason='ate'), Choice('wait')
+        view = View(0, at, ((at, '.'),), ())
+        plan = Program('K', 0, 'thought', (eat,), 'food')
+        idea = Thought('K', 0, None, (eat,), (), 'eat', topic='food')
+        impulse = Impulse('K', 0, 'food', eat, (), (), 'food', '平静')
+        skill = Skill('K', last_tick=0)
+
+        def inspect(tired, reason):
+            b = Body('K', at, 11, tired, ('fruit',))
+            p = Person(b, Mind())
+            motion = Motion('K', 0, wait, skill, reason)
+            r = Record(view, impulse, 'food', (), idea, plan, motion, 'still',
+                       Question('food', (), ''), Program('K', 0, 'idle', (), ''))
+            event = Episode(0, 'wait', at, '.', 'still', 0, 'still', context=(False, True, True, False))
+            archive = Archive('K', (event,), (), (Attempt(0, eat, (11, 0, tired, 6), reason),))
+            thread = Thread(archive, skill, r, (), Resistance('K', 0, eat, reason))
+            after = Person(b, Mind(past=(Trace(0, at, 'wait', 'still', expected='still'),)), thread)
+            check_record(Scene(0, ('.',), (p,)), p, after, Effect(b, 'still', 0, wait))
+
+        inspect(10, 'fatigue protection')
+        # Deleting the attempt and changing every downstream field to 'declined'
+        # must not turn an otherwise unopposed instruction into a personal refusal.
+        b = Body('K', at, 11, 10, ('fruit',))
+        p = Person(b, Mind())
+        stopped = Program('K', 0, 'decline', (), '')
+        forgery = Record(view, impulse, 'food', (), idea, stopped, Motion('K', 0, wait, skill, 'stopped'),
+                         'still', Question('food', (), ''), Program('K', 0, 'idle', (), ''))
+        event = Episode(0, 'wait', at, '.', 'still', 0, 'still', context=(False, True, True, False))
+        t = Thread(Archive('K', (event,)), skill, forgery)
+        after = Person(b, Mind(past=(Trace(0, at, 'wait', 'still', expected='still'),)), t)
+        with self.assertRaises(ValueError):
+            check_record(Scene(0, ('.',), (p,)), p, after, Effect(b, 'still', 0, wait))
+        for tired, reason in ((9, 'fatigue protection'), (10, 'no fruit'), (10, 'idle'), (10, 'stopped'),
+                              (9, 'no fruit'), (9, 'invented')):
+            with self.subTest(tired=tired, reason=reason), self.assertRaises(ValueError):
+                inspect(tired, reason)
+
+    def test_an_inhibition_is_not_exhaustion_or_a_new_decision(self):
+        from agenda import Question, Resistance
+        from continuity import Record, Thread, check_record
+        from experience import Attempt, Flinch
+        # Two inert boundaries for B only: middle square was occupied, now vacant.
+        k, at, dest, left = 'B', (2, 0), (1, 0), (0, 0)
+        step, wait = Choice('move', dest, reason='moved'), Choice('wait')
+        b = Body(k, at, 0, 0, thirst=1)
+        a = Body(k, at, 1, 0, thirst=1)
+        close = (True, False, False, False)
+        history = (Episode(0, 'move', dest, '.', 'blocked', -1, 'moved', context=close,
+                           goal='explore', changes=(0, 0, -1, 0)),
+                   Episode(1, 'rest', at, '.', 'rested', 1, 'rested', context=(True, True, False, False),
+                           goal='rest', changes=(0, 0, 1, 0)),
+                   Episode(2, 'wait', at, '.', 'still', -1, 'still', context=close, changes=(0, -1, 0, 0)))
+        attempts = (Attempt(0, step, (0, 0, 0, 6), ''), Attempt(1, Choice('rest', reason='rested'), (0, 0, 1, 6), ''))
+        past = (Trace(0, at, 'move', 'blocked', expected='moved'), Trace(1, at, 'rest', 'rested', expected='rested'),
+                Trace(2, at, 'wait', 'still', expected='still'))
+        tiles = ((left, '.'), (dest, '.'), (at, '.'))
+        def record(tick, reason, signal, occupied, plan):
+            urge = Impulse(k, tick, 'explore', wait, (), (), '', '', flinch=signal)
+            idea = Thought(k, tick, None, plan, (), '', topic='explore')
+            draft = Program(k, tick, 'idle', (), '')
+            permit = Program(k, tick, 'thought', plan, 'explore') if plan else draft
+            motion = Motion(k, tick, wait, Skill(k, last_tick=tick), reason)
+            return Record(View(tick, at, tiles, ('A',), (occupied,)), urge, 'explore', (), idea, permit, motion,
+                          'still', Question('explore', (), ''), draft)
+        prior = Thread(Archive(k, history, (), attempts), Skill(k, last_tick=2), record(2, 'idle', None, dest, ()))
+        p = Person(b, Mind(past=past), prior)
+        scene = Scene(3, ('...',), (p, Person(Body('A', left, 0, 1, thirst=1), Mind())))
+        event = Episode(3, 'wait', at, '.', 'still', -1, 'still', context=(True, False, False, True),
+                        changes=(-1, 0, 0, 0))
+        def inspect(reason, signal):
+            attempt = Attempt(3, step, (0, 1, 0, 6), reason)
+            t = Thread(Archive(k, (*history, event), (), (*attempts, attempt)), Skill(k, last_tick=3),
+                       record(3, reason, signal, left, (step,)), (), Resistance(k, 3, step, reason))
+            after = Person(a, Mind(past=(*past, Trace(3, at, 'wait', 'still', expected='still'))), t)
+            check_record(scene, p, after, Effect(a, 'still', 3, wait))
+        inspect('conditioned pause', Flinch(k, 3, dest, 0))
+        for reason in ('conditioned pause', 'unsafe or occupied destination', 'stopped'):
+            with self.subTest(reason=reason), self.assertRaises(ValueError):
+                inspect(reason, None)
+
     def test_handwritten_habit_is_not_evidence_of_intent_to_eat(self):
         from agenda import Question
         from continuity import Record, Thread, check_record

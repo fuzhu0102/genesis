@@ -103,7 +103,7 @@ def render(board, root, base):
             items.append(f'<li><a href="{escape(base+src)}">{escape(row["cause"])}</a> · {escape(row["signal"])}'
                          f'<span>{escape(row["counterexample"])}</span></li>')
         return ''.join(items)
-    still = comparisons(board['still'], ['本人暂缓', '明确反对', '身体拦截'])
+    still = comparisons(board['still'], ['暂无指令', '明确反对', '身体拦截', '条件停步'])
     movement = comparisons(board['movement'], ['原路线', '练习唤起', '主动改向', '条件停步'])
     if not (root / 'research/habits.md').is_file():
         raise ValueError('缺少习惯研究依据')

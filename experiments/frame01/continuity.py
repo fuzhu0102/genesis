@@ -56,6 +56,35 @@ def prior_for(p: Person, tick: int) -> Thread:
     return t
 
 
+def _check_motion_evidence(b, view, permit, brake, reason):
+    """Check facts supporting a reported reason, without issuing or dispatching an order."""
+    from frame import distance
+    from invariants import SUCCESS, check
+    if not permit.grant:
+        check(reason == ('stopped' if permit.stop else 'idle'))
+        return
+    c = permit.grant[0]
+    target = c.target
+    terrain = {'pick': '*', 'drink': '~', 'cut': 'T', 'build': '~'}
+    spatial = c.verb in terrain or c.verb == 'move'
+    check(c.verb in SUCCESS and spatial == (target is not None))
+    tiles = dict(view.tiles)
+    if spatial:
+        check(target in tiles and distance(b.at, target) <= 1)
+    tile = tiles.get(target)
+    # Ordered physical constraints: an already exhausted body cannot consume a flinch.
+    evidence = (
+        ('fatigue protection', b.tired >= 10 and c.verb not in ('rest', 'wait', 'offer')),
+        ('no fruit', c.verb in ('offer', 'give', 'eat') and 'fruit' not in b.bag),
+        ('unsafe or occupied destination', c.verb == 'move' and
+         (target == b.at or target in view.occupied or tile not in ('.', '*', '+', '='))),
+        ('changed terrain', c.verb in terrain and tile != terrain[c.verb]),
+        ('cannot build', c.verb == 'build' and ('wood' not in b.bag or target in view.occupied)),
+        ('conditioned pause', brake and c.verb == 'move' and target == brake.at),
+    )
+    check(reason == next((name for name, present in evidence if present), 'approved'))
+
+
 def check_record(scene, p, following, effect):
     """Check custody and observable deltas. Never run a second decision or settlement."""
     from dataclasses import replace
@@ -77,13 +106,22 @@ def check_record(scene, p, following, effect):
     if idea.work:
         check(idea.work.origin == b.at and idea.work.tiles == tuple(sorted(v.tiles))
               and idea.work.occupied == v.occupied and idea.work.bag == b.bag and idea.work.frontier)
-    current = r.considered == r.review.goal
-    check(current)
+    check(r.considered == r.review.goal)
     suspended = tuple(t for t in old.tasks if t.goal != r.considered)
     check(new.tasks == suspended + ((idea.work,) if idea.work else ()))
     selected = r.review.exchange
     if selected:
         check(r.considered == 'social' and selected in urge.exchanges and selected.peer in v.near)
+        check(selected.verb in ('offer', 'give', 'take') and selected.target is None)
+        # An offer is not consent. The speaker and listener each need their own evidence
+        # before considering delivery, even when both present-day orders match.
+        last = p.mind.past[-1] if p.mind.past else None
+        offered = bool(last and (last.tick, last.action, last.outcome, last.peer) ==
+                       (tick - 1, 'offer', 'offered', selected.peer))
+        if selected.verb == 'take':
+            check(selected.peer in p.mind.inbox and 'fruit' not in b.bag)
+        else:
+            check('fruit' in b.bag and offered == (selected.verb == 'give'))
     check(all(c == selected for c in idea.rejected))
     banned = set(p.mind.veto).union(idea.veto)
     denied = {(c.verb, c.target, c.peer) for c in r.review.objections + idea.rejected}
@@ -107,8 +145,6 @@ def check_record(scene, p, following, effect):
               and brake.at not in v.occupied)
         check(not any(t.tick > sample.tick and t.barrier == 'conditioned pause'
                       and t.attempted.target == brake.at for t in old.archive.attempts))
-    held = bool(brake and path and path[0].verb == 'move' and path[0].target == brake.at and b.tired < 10)
-    check((act.reason == 'conditioned pause') == held)
     if routine:
         moves = [e for e in old.archive.episodes if e.verb == 'move']
         check(len(moves) >= 2 and (routine.owner, routine.tick) == (b.key, tick))
@@ -128,10 +164,16 @@ def check_record(scene, p, following, effect):
         check(draft == Program(b.key, tick, 'habit', (routine.step,), ''))
     else:
         check(draft == Program(b.key, tick, 'idle', (), ''))
+    # A truncated instruction needs a reason at the exact cut, not just a
+    # plausible-looking 'decline' or an objection to a different action.
+    intended = idea.plan or draft.grant
+    if len(path) < len(intended):
+        omitted = intended[len(path)]
+        check(omitted.verb in banned or (omitted.verb, omitted.target, omitted.peer) in denied)
     if permit.source == 'thought':
         check(path and path == idea.plan[:len(path)] and permit.aim == r.considered)
     elif permit.stop:
-        check(not path and not permit.aim and (denied or idea.plan or draft.grant))
+        check(not path and not permit.aim and (denied or intended))
     else:
         check(not idea.plan and permit.source == draft.source and permit.aim == draft.aim)
         check(path == draft.grant[:len(path)] and (path or not draft.grant and not denied))
@@ -145,8 +187,7 @@ def check_record(scene, p, following, effect):
         interrupted = routine.step.target
     check(permit.interrupted == interrupted)
     check(act.order == order and order.verb not in banned)
-    if not path:
-        check(act.reason == ('stopped' if permit.stop else 'idle'))
+    _check_motion_evidence(b, v, permit, brake, act.reason)
     if act.reason == 'approved':
         check(path and path[0] == order and act.skill == Skill(b.key, path, order, tick, tick))
         suffix = () if effect.outcome == 'blocked' else path[1:]

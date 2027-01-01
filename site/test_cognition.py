@@ -44,7 +44,10 @@ class CognitionBoard(unittest.TestCase):
     def test_stop_is_not_a_diagnosis(self):
         html = dashboard.render(self.board, ROOT, BASE)
         self.assertIn('同样没动，怎么区分原因', html)
-        self.assertEqual([r['cause'] for r in self.board['still']], ['本人暂缓', '明确反对', '身体拦截'])
+        self.assertEqual([r['cause'] for r in self.board['still']], ['暂无指令', '明确反对', '身体拦截', '条件停步'])
+        self.assertNotIn('本人暂缓', html)
+        self.assertIn('谁向谁表过态', html)
+        self.assertIn('背包里还有果子', html)
         for row in self.board['still']:
             self.assertIn(row['signal'], html)
             self.assertIn(row['counterexample'], html)

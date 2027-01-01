@@ -25,27 +25,26 @@ class AgendaTests(unittest.TestCase):
         self.assertEqual(q.exchange, take)
 
     def test_motor_hypothesis_is_induced_and_retracted_by_counterevidence(self):
-        from agenda import consider, Resistance
-        import experience
-        self.assertTrue(hasattr(experience, 'Attempt'))
-        eat = Choice('eat')
-        b = Body('K', (0, 0), 11, 10, ('fruit',))
-        v = View(6, b.at, ((b.at, '.'),), ())
-        urge = Impulse('K', 6, 'food', eat, (), (), 'food', '平静')
-        hit = experience.Attempt(1, eat, (11, 0, 7, 6), '')
-        miss = experience.Attempt(5, eat, (11, 0, 10, 6), 'limit')
-        refused = Resistance('K', 5, eat, 'limit')
-        for records, expected in (((miss,), ()), ((hit, miss), ('tired',)),
-                                  ((hit, replace(miss, tick=3, barrier=''), miss), ())):
+        from agenda import consider, Resistance, _inquire
+        from experience import Attempt
+        # Independent observations, not a trajectory. No successful drink at fatigue 10.
+        drink = Choice('drink', (1, 0))
+        b = Body('K', (0, 0), 1, 10, thirst=4)
+        v = View(4, b.at, ((b.at, '.'), ((1, 0), '~')), ())
+        urge = Impulse('K', 4, 'rest', Choice('rest'), (), (), 'rest', '平静')
+        hit = Attempt(2, drink, (0, 11, 9, 6), '')
+        miss = Attempt(3, drink, (0, 4, 10, 6), 'fatigue protection')
+        refused = Resistance('K', 3, drink, 'fatigue protection')
+        for records, expected in (((miss,), ()), ((hit, miss), ('thirst', 'tired'))):
             q = consider(b, Mind(), v, urge, (), '', refused, Archive('K', attempts=records))
             self.assertEqual(q.inquiry.axes, expected)
-            self.assertEqual(q.inquiry.attempted, eat)
-            self.assertEqual(q.objections, (eat,) if expected else ())
-        other = replace(hit, readings=(7, 0, 10, 6))
-        q = consider(b, Mind(), v, urge, (), '', refused, Archive('K', attempts=(other, miss)))
-        self.assertEqual(q.inquiry.axes, ('hunger',))
-        self.assertFalse(consider(replace(b, tired=5), Mind(), v, urge, (), '', None,
-                                  Archive('K', attempts=(hit, miss))).objections)
+            self.assertEqual(q.inquiry.attempted, drink)
+            self.assertEqual(q.objections, (drink,) if expected else ())
+        counter = Attempt(5, drink, (1, 4, 6, 6), '')
+        # The same thirst now accompanies a permitted attempt. Only fatigue separates the sets.
+        inquiry, opposed = _inquire(replace(b, tired=7, thirst=0), drink, (hit, miss, counter))
+        self.assertEqual(inquiry.axes, ('tired',))
+        self.assertFalse(opposed)
 
     def test_personal_reappraisal_can_raise_a_specific_exchange_against_self_use(self):
         from agenda import consider

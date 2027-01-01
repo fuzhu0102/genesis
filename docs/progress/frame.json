@@ -13,9 +13,10 @@
     {"cause":"条件停步","signal":"曾以为能走过却意外受阻。再遇到相似线索，准备迈出的那一步可能停住。","counterexample":"停步不等于反悔，运动也不会擅自改走另一条路。","source":"experiments/frame01/test_motor.py"}
   ],
   "still": [
-    {"cause":"本人暂缓","signal":"没有新指令，也没有动作在继续。还没想完的事可以保留。","counterexample":"只看站着没动，不能断定它主动选择了等待或已经放弃。","source":"experiments/frame01/test_thread.py"},
+    {"cause":"暂无指令","signal":"没有新指令，也没有动作在继续。还没想完的事可以保留。","counterexample":"只看站着没动，不能断定它主动选择了等待或已经放弃。","source":"experiments/frame01/test_thread.py"},
     {"cause":"明确反对","signal":"本人反对把果子交给某人。直觉仍想给，也不能绕过这次否决。","counterexample":"没提出新方案不等于拒绝；拒绝这人不等于拒绝所有人。","source":"experiments/frame01/test_control.py"},
-    {"cause":"身体拦截","signal":"本人准许了动作，身体没执行。记录尝试时的读数，供以后比较。","counterexample":"只有受阻记录时，个体还分不清什么条件有影响。","source":"experiments/frame01/test_agenda.py"}
+    {"cause":"身体拦截","signal":"本人想吃，背包里还有果子，但身体太累没能执行。","counterexample":"不能把这次停手记成没有食物，也不能删掉尝试，写成本人反悔。","source":"experiments/frame01/test_thread.py"},
+    {"cause":"条件停步","signal":"眼前的格子已空，自己上次在这里意外受阻，脚下停了一拍。","counterexample":"旧经历可以解释这次停步，却不能证明眼前仍有人挡路。","source":"experiments/frame01/test_thread.py"}
   ],
   "cognition": [
     {"name":"思考脑", "state":"独立验证", "known":"看得见果子却隔着树，能比较取材、开路、移动和进食方案，留下没搜完的分支。", "gap":"限深会漏解；不预知别人来抢。", "evidence":["experiments/frame01/planning.py","experiments/frame01/test_planning.py"]},
@@ -30,7 +31,7 @@
   "work": [
     {"area":"产品","decision":"没有访客、任务或指定主角。每个人都可以不行动。","risk":"能等待不等于长期有自己的生活。"},
     {"area":"研发","decision":"先保留全员的个人决定，再共同结算，整帧落盘后才推进。","risk":"任一记录不一致都必须停在共同边界。"},
-    {"area":"研究","decision":"对照主动暂缓、动作受阻和技能中断，检查相同表象背后的原因。","risk":"单次身体变化不能证明因果。"},
+    {"area":"研究","decision":"对照暂无指令、明确反对、身体拦截和条件停步，检查相同表象背后的原因。","risk":"单次身体变化不能证明因果。"},
     {"area":"管理","decision":"分开验收独立部件、协作接线、试跑准入和实际联试。","risk":"合并或自动检查通过都不授予执行许可。"},
     {"area":"可视化","decision":"对照三个人的视野，按版本追查证据和提交反馈。","risk":"示意图只解释规则，不能当作世界实况。"}
   ],
@@ -39,8 +40,8 @@
     {"id":"B","name":"身体与感知","state":"单测","done":"局部视野、食水、疲劳、受伤与技能保护","gap":"长期生存压力","needs":["W"],"evidence":["experiments/frame01/frame.py","experiments/frame01/motor.py"]},
     {"id":"C","name":"心智与决策","state":"静查","done":"直觉、分片规划、反思与本人否决共用一个身体","gap":"哪些选择仍被设计者预先排除了","needs":["B"],"evidence":["experiments/frame01/agenda.py","experiments/frame01/control.py","experiments/frame01/planning.py","experiments/frame01/wiring.py"]},
     {"id":"M","name":"记忆与成长","state":"静查","done":"预测与实得分别保存，个人经验改变候选偏好","gap":"长期概括是否误导本人","needs":["C","W"],"evidence":["experiments/frame01/experience.py","research/cognition.md"]},
-    {"id":"S","name":"社会交互","state":"单测","done":"表态后仍可拒绝；双方同拍同意才交付","gap":"长期关系能否形成","needs":["B","C"],"evidence":["experiments/frame01/test_control.py","experiments/frame01/test_effects.py"]},
+    {"id":"S","name":"社会交互","state":"单测","done":"分开核对上拍谁向谁表过态、谁听见了，以及本拍双方是否都决定交付。","gap":"尚未观察真实互动中双方如何改变主意","needs":["B","C"],"evidence":["experiments/frame01/test_control.py","experiments/frame01/test_effects.py","experiments/frame01/test_thread.py"]},
     {"id":"J","name":"调度与持久化","state":"静查","done":"全员排程、整帧追加、校验未决状态归属","gap":"真实写入故障下的停步","needs":["W","M","S"],"evidence":["experiments/frame01/continuity.py","experiments/frame01/test_thread.py"]},
-    {"id":"O","name":"观察与管理","state":"单测","done":"从手写整帧文本区分暂缓、反对与拦截；能确认暂停到达哪一拍","gap":"未做真实恢复或运行中暂停对照","needs":["J"],"evidence":["experiments/frame01/boundary.py","experiments/frame01/test_thread.py","experiments/frame01/test_boundary.py"]}
+    {"id":"O","name":"观察与管理","state":"单测","done":"分别查指令、反对、身体限制和条件停步；能确认暂停到达哪一拍","gap":"未做真实恢复或运行中暂停对照","needs":["J"],"evidence":["experiments/frame01/boundary.py","experiments/frame01/test_thread.py","experiments/frame01/test_boundary.py"]}
   ]
 }
