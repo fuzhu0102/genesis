@@ -1,0 +1,16 @@
+source,location,stratum,measure,value,unit,se,lo95,hi95,k_effects,use
+1,Methods,all,participants,18,people,,,,,K1
+1,Fig2A-IV,group1,directional_error,19,degree,3.8,,,,K1
+1,Fig2A-IV,no_adaptation_reference,expected_error,45,degree,,,,,K1
+2,Fig3,I,aborted_press,2.2,percent,,,,,K3
+2,Fig3,II,aborted_press,15.2,percent,,,,,K3
+2,Fig3,III,aborted_press,16.3,percent,,,,,K3
+2,Fig3,I,early_cancel_or_false_alarm,30.1,percent,,,,,K4
+2,Fig3,II,early_cancel_or_false_alarm,33.5,percent,,,,,K4
+2,Fig3,III,early_cancel_or_false_alarm,30.0,percent,,,,,K4
+3,Results,overall,experiments,91,experiments,,,,,S2
+3,Results,overall,participants,2004,people,,,,,S2
+3,Results,overall,standardized_difference,0.29,Hedges_g,,0.21,0.38,212,S2
+3,Results,overall,heterogeneity,71,I_squared_percent,,,,,S2
+3,Fig7b,NREM_motor_performance,standardized_difference,0.54,Hedges_g,,0.38,0.69,18,K2
+3,Fig7b,NREM_explicit_sequence_recall,standardized_difference,0.41,Hedges_g,,0.04,0.78,5,K2
