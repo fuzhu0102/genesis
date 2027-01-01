@@ -58,11 +58,29 @@ class Attempt:
 
 
 @dataclass(frozen=True)
+class Practice:
+    """A local displacement tendency, never a remembered journey or purpose."""
+    tile: str
+    stride: Point
+    strength: int
+
+    def __post_init__(self):
+        if (self.tile not in ('.', '*', '+', '=') or self.stride not in ((0, 1), (0, -1), (1, 0), (-1, 0))
+                or type(self.strength) is not int or not 1 <= self.strength <= 4):
+            raise ValueError('invalid practice cue')
+
+
+@dataclass(frozen=True)
 class Archive:
     owner: str
     episodes: tuple[Episode, ...] = ()
     gists: tuple[Gist, ...] = ()
     attempts: tuple[Attempt, ...] = ()
+    practice: tuple[Practice, ...] = ()
+
+    def __post_init__(self):
+        if len({(p.tile, p.stride) for p in self.practice}) != len(self.practice):
+            raise ValueError('duplicate practice cue')
 
 
 def _chronology(ticks: tuple[int, ...], now: int) -> None:
@@ -146,7 +164,19 @@ def remember(a: Archive, b: Body, v: View, order: Choice, e: Effect, expected: s
     if attempted or verb != 'wait':
         sample = Attempt(v.tick, attempted or order, (b.hunger, b.thirst, b.tired, b.health), barrier)
         attempts = (*attempts[-7:], sample)
-    return Archive(a.owner, episodes[-4:], gists, attempts)
+    # Learn from the actual displacement, not from what was proposed. An
+    # interruption concerns the abandoned target's terrain, not the new one.
+    weights = {(p.tile, p.stride): p.strength for p in a.practice}
+    if interrupted:
+        dest = (b.at[0] + interrupted[0], b.at[1] + interrupted[1])
+        cue = (_tile(v, dest), interrupted)
+        if cue in weights:
+            weights[cue] -= 1
+    if stride:
+        cue = (tile, stride)
+        weights[cue] = min(4, weights.get(cue, 0) + 1)
+    practice = tuple(Practice(t, d, n) for (t, d), n in sorted(weights.items()) if n)
+    return Archive(a.owner, episodes[-4:], gists, attempts, practice)
 
 
 @dataclass(frozen=True)
@@ -154,7 +184,31 @@ class Routine:
     owner: str
     tick: int
     step: Choice
-    evidence: tuple[int, int]
+    evidence: tuple[int, ...]
+    practice: Practice | None = None
+
+
+def _practiced_step(a, b, v, moves):
+    """Fall back to condensed evidence only when the recent pair has faded."""
+    if any(t.barrier and t.attempted.verb == 'move' and t.tick >= v.tick - 4 for t in a.attempts):
+        return None
+    recalled = []
+    for cue in a.practice:
+        d = cue.stride
+        target = b.at[0] + d[0], b.at[1] + d[1]
+        if (not 2 <= cue.strength <= v.tick or target in v.occupied or (target, cue.tile) not in v.tiles
+                or any(e.interrupted == d for e in a.episodes)
+                or any((e.stride, e.tile, e.at, e.outcome) != (d, cue.tile, b.at, 'moved') for e in moves)):
+            continue
+        recalled.append((cue, target))
+    if not recalled:
+        return None
+    best = max(c.strength for c, _ in recalled)
+    winners = [(c, dest) for c, dest in recalled if c.strength == best]
+    if len(winners) == 1:
+        cue, dest = winners[0]
+        return Routine(b.key, v.tick, Choice('move', dest), (), cue)
+    return None
 
 
 def _stride(a, b, m, v):
@@ -163,7 +217,7 @@ def _stride(a, b, m, v):
         return None
     moves = [t for t in a.episodes if t.verb == 'move']
     if len(moves) < 2:
-        return None
+        return _practiced_step(a, b, v, moves)
     first, last = moves[-2:]
     d = last.stride
     if (not d or first.stride != d or distance(d, (0, 0)) != 1 or first.tile != last.tile

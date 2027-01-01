@@ -15,6 +15,48 @@ from effects import Effect
 
 
 class ThreadTests(unittest.TestCase):
+    def test_forgotten_steps_support_a_tendency_but_not_invented_dates_or_strength(self):
+        from agenda import Question
+        from continuity import Record, Thread, check_record
+        from experience import Attempt, Gist, Practice, Routine
+        k, at, dest = 'Q', (1, 0), (2, 0)
+        b = Body(k, at, 2, 0, thirst=3)
+        a = replace(b, at=dest, tired=1)
+        context = (False, False, True, True)
+        quiet = tuple(Episode(t, 'wait', at, '.', 'still', -h-w, 'still', context=context,
+                              changes=(-h, -w, 0, 0)) for t, h, w in ((5,0,1), (6,0,0), (7,1,0), (8,0,1)))
+        cue = Practice('.', (1, 0), 2)
+        wait, step = Choice('wait'), Choice('move', dest)
+        tiles = tuple(((i, 0), '.') for i in range(3))
+        def record(t, routine, action):
+            path = (action,) if routine else ()
+            grant = Program(k, t, 'habit' if routine else 'idle', path, '')
+            skill = Skill(k, path, action, t, t) if path else Skill(k, last_tick=t)
+            motion = Motion(k, t, action, skill, 'approved' if path else 'idle')
+            urge = Impulse(k, t, 'explore', wait, (), (), '', '', routine=routine)
+            thought = Thought(k, t, None, (), (), '', topic='explore')
+            return Record(View(t, at, tiles, ()), urge, 'explore', (), thought, grant, motion,
+                          'moved' if path else 'still', Question('explore', (), ''), grant)
+        trace = tuple(Trace(i, at, 'wait', 'still', expected='still') for i in (5, 6, 7, 8))
+        prior = Thread(Archive(k, quiet, practice=(cue,)), Skill(k, last_tick=8), record(8, None, wait))
+        p = Person(b, Mind(past=trace), prior)
+        scene = Scene(9, ('...',), (p,))
+        event = Episode(9, 'move', dest, '.', 'moved', -1, 'moved', context=context,
+                        changes=(0, 0, -1, 0), stride=(1, 0))
+        group = Gist('wait', '.', '', (-1,), (context,))
+        archive = Archive(k, quiet[1:]+(event,), (group,), (Attempt(9, step, (2, 3, 0, 6), ''),),
+                          (replace(cue, strength=3),))
+        mind = Mind(past=trace[1:]+(Trace(9, dest, 'move', 'moved', expected='moved'),))
+        def inspect(routine):
+            thread = Thread(archive, Skill(k, last_tick=9), record(9, routine, step))
+            check_record(scene, p, Person(a, mind, thread), Effect(a, 'moved', 9, step))
+        good = Routine(k, 9, step, (), cue)
+        inspect(good)
+        for bad in (replace(good, evidence=(0, 1)), replace(good, practice=None),
+                    replace(good, practice=replace(cue, strength=3)), replace(good, owner='B')):
+            with self.assertRaises(ValueError):
+                inspect(bad)
+
     def test_objection_needs_the_actual_contrast_not_just_matching_dates(self):
         from agenda import Inquiry, Question, Resistance
         from continuity import Record, Thread, check_record
@@ -198,7 +240,7 @@ class ThreadTests(unittest.TestCase):
     def test_handwritten_habit_is_not_evidence_of_intent_to_eat(self):
         from agenda import Question
         from continuity import Record, Thread, check_record
-        from experience import Attempt, Flinch, Routine
+        from experience import Attempt, Flinch, Routine, Practice
         # Two inert boundaries specified by hand, not produced by any activity.
         k, at, dest = 'K', (2, 0), (3, 0)
         b = Body(k, at, 6, 2)
@@ -210,7 +252,8 @@ class ThreadTests(unittest.TestCase):
                        'explore', (), Thought(k, 1, None, earlier.grant, (), '', topic='explore'), earlier,
                        Motion(k, 1, earlier.grant[0], Skill(k), 'approved'), 'moved',
                        Question('explore', (), ''), Program(k, 1, 'idle', (), ''))
-        p = Person(b, Mind(), Thread(Archive(k, (first, second)), Skill(k, last_tick=1), prior))
+        training = Practice('.', (1, 0), 2)
+        p = Person(b, Mind(), Thread(Archive(k, (first, second), practice=(training,)), Skill(k, last_tick=1), prior))
         scene = Scene(2, ('....*',), (p,))
         v = View(2, at, tuple(((i, 0), t) for i, t in enumerate('....*')), ())
         step = Choice('move', dest)
@@ -222,11 +265,16 @@ class ThreadTests(unittest.TestCase):
         r = Record(v, urge, 'food', (), thought, draft, motion, 'moved', Question('food', (), ''), draft)
         event = Episode(2, 'move', dest, '.', 'moved', -2, 'moved', context=(False, True, True, False),
                         changes=(0, -1, -1, 0), stride=(1, 0))
-        mem = Archive(k, (first, second, event), (), (Attempt(2, step, (6, 0, 2, 6), ''),))
+        mem = Archive(k, (first, second, event), (), (Attempt(2, step, (6, 0, 2, 6), ''),),
+                      (replace(training, strength=3),))
         thread = Thread(mem, Skill(k, last_tick=2), r, (work,))
         after = Person(a, Mind(past=(Trace(2, dest, 'move', 'moved', expected='moved'),)), thread)
         effect = Effect(a, 'moved', 2, step)
         check_record(scene, p, after, effect)
+        for wrong in ((), (training,), (replace(training, strength=4),), (replace(training, stride=(-1, 0)),)):
+            with self.subTest(practice=wrong), self.assertRaises(ValueError):
+                bad = replace(thread, archive=replace(mem, practice=wrong))
+                check_record(scene, p, replace(after, thread=bad), effect)
         for bad in (replace(r, permission=replace(draft, aim='food')),
                     replace(r, impulse=replace(urge, flinch=Flinch(k, 2, dest, 0))),
                     replace(r, impulse=replace(urge, routine=replace(urge.routine, evidence=(0, 2)))),

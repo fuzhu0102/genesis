@@ -40,8 +40,16 @@ def prepare(owner, tick, at, prior, last, routine):
     if routine is None:
         return Program(owner, tick, 'idle', (), '')
     c = routine.step
-    i, j = routine.evidence
-    if ((routine.owner, routine.tick) != (owner, tick) or not 0 <= i < j < tick
+    if ((routine.owner, routine.tick) != (owner, tick)
             or c.verb != 'move' or c.peer or c.target is None or distance(c.target, at) != 1):
         raise ValueError('not a local practiced movement')
+    if routine.practice is None:
+        i, j = routine.evidence
+        if not 0 <= i < j < tick:
+            raise ValueError('invalid practice dates')
+    else:
+        cue = routine.practice
+        if (routine.evidence or not 2 <= cue.strength <= tick
+                or cue.stride != (c.target[0] - at[0], c.target[1] - at[1])):
+            raise ValueError('inconsistent procedural evidence')
     return Program(owner, tick, 'habit', (c,), '')

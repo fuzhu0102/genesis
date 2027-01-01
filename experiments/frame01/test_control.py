@@ -19,6 +19,19 @@ OPEN = Thought('N', 5, Work('N', 5, 'water', (2, 0), ((),)), (), (), 'pending', 
 
 
 class Control(TestCase):
+    def test_condensed_practice_cannot_claim_two_dated_memories_or_a_destination(self):
+        from experience import Practice
+        self.assertIn('practice', Routine.__dataclass_fields__)
+        cue = Practice('.', (1, 0), 3)
+        routine = Routine('N', 9, STEP, (), cue)
+        self.assertEqual(control.prepare('N', 9, (2, 0), None, None, routine),
+                         control.Program('N', 9, 'habit', (STEP,), ''))
+        for bad in (replace(routine, evidence=(1, 2)), replace(routine, practice=None),
+                    replace(routine, practice=replace(cue, strength=1)), replace(routine, step=GIVE),
+                    replace(routine, step=Choice('move', (1, 0))), replace(routine, tick=0)):
+            with self.assertRaises(ValueError):
+                control.prepare('N', bad.tick, (2, 0), None, None, bad)
+
     def test_a_finished_plan_cannot_acquire_a_new_purpose_by_relabelling(self):
         self.assertIn('topic', Thought.__dataclass_fields__)
         completed = Thought('N', 5, None, (STEP, PICK), (), 'found a route', topic='food')

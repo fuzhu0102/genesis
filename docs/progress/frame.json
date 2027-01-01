@@ -3,12 +3,12 @@
   "milestone": "认知部件已接线 · 入口锁止",
   "chain": "局部感知 → 潜意识与思考相互影响 → 习惯动作、条件反射与主动改向 → 运动执行 → 共同后果 → 个人经验 → 下一次选择",
   "now": "当前在办：从空白历史复核个体能否自己提出疑问、改变主意和叫停动作。验收演化的自主性，生存率不是验收标准。#37 的旧评分器只作测试替身。箭头表示静态接线，闭环未运行。",
-  "intervention": "需要干预：目前无需操作。阻塞：想出办法后还缺少是否采纳的判断；个人关切还不能从经历中形成并持续修订；长期步法没有跨越近事遗忘的保存机制。未达认知试跑条件。初态、步数、停步和现场处置另审。",
+  "intervention": "需要干预：目前无需操作。阻塞：想出办法后还缺少是否采纳的判断；个人关切还不能从经历中形成并持续修订。长期步法已能单独保存和修订，待独立复核。未达认知试跑条件。初态、步数、停步和现场处置另审。",
   "status_legend": ["尚未研究", "已有方案", "测试替身", "真实实现", "独立验证", "静态接线", "实际联试"],
   "status_explanation": "独立验证只用手写输入检查单个部件。静态接线只查源码里的连接。两者都没有观察到连续生活。",
   "movement": [
     {"cause":"原路线","signal":"先前决定去采果，眼下正在想水从哪来。上一步确实完成，脚下仍可继续。","counterexample":"换个话题不等于撤回旧决定。","source":"experiments/frame01/test_control.py"},
-    {"cause":"练习唤起","signal":"相同地面上练过的步子被唤起，找食物的方案还没想完。","counterexample":"朝果子走了一步，不能倒推出这一步是为了采果。","source":"experiments/frame01/test_thread.py"},
+    {"cause":"练习唤起","signal":"忘了哪天走过，仍能在相似地面准备同向的一步。记录只引用练习概括。","counterexample":"朝果子走了一步，不能倒推出这一步是为了采果。","source":"experiments/frame01/test_thread.py"},
     {"cause":"主动改向","signal":"本人决定换个方向，旧步法的准备和实际迈出的步子分开记录。","counterexample":"这次压住了旧反应，不代表习惯已经改掉。","source":"experiments/frame01/test_experience.py"},
     {"cause":"条件停步","signal":"曾以为能走过却意外受阻。再遇到相似线索，准备迈出的那一步可能停住。","counterexample":"停步不等于反悔，运动也不会擅自改走另一条路。","source":"experiments/frame01/test_motor.py"}
   ],
@@ -20,7 +20,7 @@
   ],
   "cognition": [
     {"name":"思考脑", "state":"独立验证", "known":"看得见果子却隔着树，能比较取材、开路、移动和进食方案，留下没搜完的分支。", "gap":"找到方案后直接改写动作。缺少知道怎么做却决定暂缓、留着以后再想的判断。", "evidence":["experiments/frame01/planning.py","experiments/frame01/test_planning.py"]},
-    {"name":"潜意识脑", "state":"独立验证", "known":"未决问题会改变注意。练过的步子可被眼前地形唤起；曾意外受阻的地点也能引起短暂停步。", "gap":"练习细节淡去后，现有概括不保存步向和纠正。经验能改变既有选项的吸引力，还缺少自己形成的新关切。", "evidence":["experiments/frame01/experience.py","experiments/frame01/test_experience.py"]},
+    {"name":"潜意识脑", "state":"独立验证", "known":"未决问题会改变注意。练习按地形和方向留下倾向，主动改向会削弱对应的旧步法。只凭概括时，最强的两种步法强度相同就都不启动。", "gap":"相似地面可能唤起不合适的步子。一次纠正有多大影响仍是工程假设。", "evidence":["experiments/frame01/experience.py","experiments/frame01/test_experience.py","experiments/frame01/test_thread.py"]},
     {"name":"运动脑", "state":"独立验证", "known":"落实一步动作或停手，检查眼前地形、占用与疲劳，不替本人选目标。", "gap":"动作按整拍中断，保护不保证避险。", "evidence":["experiments/frame01/motor.py","experiments/frame01/test_motor.py"]},
     {"name":"记忆与成长", "state":"独立验证", "known":"后续得失能改变对旧事的评价。忘了地点和时刻，仍能保留身体变化的概括。BGE 实测词表只帮助找线索。", "gap":"后来的好事可能被错归给先前的行动。", "evidence":["experiments/frame01/association.py","experiments/frame01/test_experience.py"]},
     {"name":"认知协同", "state":"静态接线", "known":"想着食物时还在走路，不代表这一步是为了找吃的。已决定的路能继续，习惯可自行起步，主动改向会留下纠正记录。", "gap":"空历史例子是纸面推演。能否逐渐形成稳定习惯、何时会误停，未联试。", "evidence":["experiments/frame01/test_control.py","experiments/frame01/test_agenda.py","experiments/frame01/control.py","experiments/frame01/wiring.py"]},

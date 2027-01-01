@@ -112,6 +112,29 @@ def _check_inquiry(b, old, urge, review):
     check(review.objections == ((action,) if matches and all(matches) else ()))
 
 
+def _check_practice_source(archive, view, routine):
+    """A summary may justify a displacement but never an episodic citation."""
+    from invariants import check
+    moves = [e for e in archive.episodes if e.verb == 'move']
+    cue = routine.practice
+    check(not routine.evidence and len(moves) < 2 and cue in archive.practice)
+    check(2 <= cue.strength <= view.tick)
+    check(not any(t.tick >= view.tick - 4 and t.barrier and t.attempted.verb == 'move'
+                  for t in archive.attempts))
+    x, y = view.at
+    matched = []
+    for other in archive.practice:
+        dx, dy = other.stride
+        target = x + dx, y + dy
+        if ((target, other.tile) in view.tiles and target not in view.occupied
+                and cue.strength <= other.strength <= view.tick
+                and all(e.interrupted != other.stride for e in archive.episodes)
+                and all(e.stride == other.stride and e.tile == other.tile and e.at == view.at
+                        and e.outcome == 'moved' for e in moves)):
+            matched.append((other, Choice('move', target)))
+    check(matched == [(cue, routine.step)])
+
+
 def check_record(scene, p, following, effect):
     """Check custody and observable deltas. Never run a second decision or settlement."""
     from dataclasses import replace
@@ -166,15 +189,19 @@ def check_record(scene, p, following, effect):
         check(not any(t.tick > sample.tick and t.barrier == 'conditioned pause'
                       and t.attempted.target == brake.at for t in old.archive.attempts))
     if routine:
+        check((routine.owner, routine.tick) == (b.key, tick) and 'move' not in p.mind.veto)
+    if routine and routine.practice:
+        _check_practice_source(old.archive, v, routine)
+    elif routine:
         moves = [e for e in old.archive.episodes if e.verb == 'move']
-        check(len(moves) >= 2 and (routine.owner, routine.tick) == (b.key, tick))
+        check(len(moves) >= 2)
         prev, last = moves[-2:]
         d = last.stride
         check(d and d == prev.stride and last.at == b.at and prev.tile == last.tile
               and prev.outcome == last.outcome == 'moved' and routine.evidence == (prev.tick, last.tick))
         dest = (b.at[0] + d[0], b.at[1] + d[1])
         check(routine.step == Choice('move', dest) and distance(dest, b.at) == 1
-              and (dest, last.tile) in v.tiles and dest not in v.occupied and 'move' not in p.mind.veto)
+              and (dest, last.tile) in v.tiles and dest not in v.occupied)
         check(not any(e.tick > prev.tick and e.interrupted == d for e in old.archive.episodes))
         check(not any(t.tick > prev.tick and t.barrier and t.attempted.verb == 'move' for t in old.archive.attempts))
     if old.skill.remaining:
@@ -236,6 +263,16 @@ def check_record(scene, p, following, effect):
     event = Episode(tick, order.verb, target, dict(v.tiles)[target], effect.outcome, gain, r.expected, order.peer,
                     context, permit.aim if act.reason == 'approved' else '', delta, stride, correction)
     check(new.archive.episodes == (*old.archive.episodes[-3:], event))
+    # Verify the whole tendency map, including cues not touched this tick.
+    base = {(item.tile, item.stride): item.strength for item in old.archive.practice}
+    earned = (event.tile, stride) if stride else None
+    lost = (dict(v.tiles)[interrupted], correction) if correction else None
+    keys = set(base)
+    if earned:
+        keys.add(earned)
+    expected = {k: min(4, base.get(k, 0) + (k == earned) - (k == lost)) for k in keys}
+    check([(p.tile, p.stride, p.strength) for p in new.archive.practice] ==
+          [(t, d, n) for (t, d), n in sorted(expected.items()) if n])
     pool = {(g.verb, g.tile, g.peer): g for g in old.archive.gists}
     for expired in old.archive.episodes[:-3]:
         key = expired.verb, expired.tile, expired.peer

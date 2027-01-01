@@ -19,6 +19,32 @@ WEST = (0, 1)
 
 
 class RememberTests(unittest.TestCase):
+    def test_practice_accumulates_executed_steps_and_weakens_only_the_corrected_cue(self):
+        self.assertIn('practice', Archive.__dataclass_fields__)
+        b = Body('A', HERE, 0, 0)
+        v = View(7, HERE, ((HERE, '.'), (WEST, '.'), (EAST, '.')), ())
+        east, west = (1, 0), (-1, 0)
+        plain, bridge = exp.Practice('.', east, 2), exp.Practice('=', east, 3)
+        old = Archive('A', practice=(plain, bridge))
+        step = Choice('move', WEST)
+        went = Effect(replace(b, at=WEST, tired=1), 'moved', 7, step)
+        result = remember(old, b, v, step, went, 'moved', interrupted=east)
+        self.assertCountEqual(result.practice, (replace(plain, strength=1), bridge, exp.Practice('.', west, 1)))
+        self.assertEqual(set(asdict(result.practice[0])), {'tile', 'stride', 'strength'})
+        lost = Effect(replace(b, tired=1), 'blocked', 7, step)
+        self.assertEqual(remember(old, b, v, step, lost, 'moved').practice, old.practice)
+        wait = Choice('wait')
+        still = Effect(b, 'still', 7, wait)
+        self.assertEqual(remember(old, b, v, wait, still, 'still').practice, old.practice)
+        stop = remember(old, b, v, wait, still, 'still', interrupted=east)
+        self.assertEqual(stop.practice, (replace(plain, strength=1), bridge))
+        forward = Choice('move', EAST)
+        ok = Effect(replace(b, at=EAST, tired=1), 'moved', 7, forward)
+        for strength, expected in ((1, 2), (3, 4), (4, 4)):
+            given = Archive('A', practice=(replace(plain, strength=strength),))
+            self.assertEqual(remember(given, b, v, forward, ok, 'moved').practice,
+                             (replace(plain, strength=expected),))
+
     def test_only_an_executed_stride_counts_and_an_override_leaves_a_trace(self):
         b = Body('A', HERE, 1, 0)
         v = View(2, HERE, ((HERE, '.'), (WEST, '.'), (EAST, '.')), ())
@@ -142,6 +168,36 @@ class RememberTests(unittest.TestCase):
 
 
 class ImpulseTests(unittest.TestCase):
+    def test_practice_outlasts_the_journey_without_inventing_one(self):
+        b = Body('A', HERE, 6, 1, ('fruit',))
+        view = View(14, HERE, ((HERE, '.'), (EAST, '.'), (WEST, '.')), ())
+        quiet = tuple(Episode(t, 'wait', HERE, '.', 'still', 0) for t in range(10, 14))
+        east = exp.Practice('.', (1, 0), 2)
+        west = replace(east, stride=(-1, 0))
+        a = Archive('A', quiet, practice=(east,))
+        result = exp.incline(a, b, Mind(), view)
+        self.assertIsNotNone(result.routine)
+        self.assertEqual((result.goal, result.routine.step), ('food', Choice('move', EAST)))
+        self.assertEqual((result.routine.evidence, result.routine.practice), ((), east))
+        for cues in ((), (replace(east, strength=1),), (replace(east, tile='='),), (east, west), (west, east)):
+            self.assertIsNone(exp.incline(replace(a, practice=cues), b, Mind(), view).routine)
+        dominant = replace(a, practice=(east, replace(west, strength=3)))
+        self.assertEqual(exp.incline(dominant, b, Mind(), view).routine.step.target, WEST)
+        self.assertIsNone(exp.incline(a, b, Mind(veto=('move',)), view).routine)
+        self.assertIsNone(exp.incline(a, b, Mind(), replace(view, occupied=(EAST,))).routine)
+        for change in (replace(quiet[-1], interrupted=(1, 0)),
+                       Episode(13, 'move', EAST, '.', 'blocked', -1, 'moved'),
+                       Episode(13, 'move', HERE, '.', 'moved', -1, stride=(-1, 0))):
+            self.assertIsNone(exp.incline(replace(a, episodes=quiet[:-1]+(change,)), b, Mind(), view).routine)
+        barrier = exp.Attempt(11, Choice('move', EAST), (0, 0, 10, 6), 'fatigue protection')
+        self.assertIsNone(exp.incline(replace(a, attempts=(barrier,)), b, Mind(), view).routine)
+        self.assertIsNotNone(exp.incline(replace(a, attempts=(replace(barrier, tick=8),)), b, Mind(), view).routine)
+        # A recent step corroborates the same tendency; it does not count twice.
+        single = Episode(13, 'move', HERE, '.', 'moved', -1, stride=(1, 0))
+        for level, active in ((1, False), (2, True)):
+            given = Archive('A', quiet[:-1]+(single,), practice=(replace(east, strength=level),))
+            self.assertEqual(bool(exp.incline(given, b, Mind(), view).routine), active)
+
     def test_unexpected_obstruction_conditions_only_the_seen_approach(self):
         b = Body('A', HERE, 0, 1)
         view = View(4, HERE, ((HERE, '.'), (EAST, '.'), (WEST, '.')), ('B',))
