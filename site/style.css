@@ -17,7 +17,7 @@ button:hover,.text-link:hover,.refs a:hover,footer a:hover,.changes a:hover{colo
 .wrap{width:min(1160px,88%);margin:auto}
 .skip{position:fixed;z-index:20;top:-100px;padding:1em;background:white}
 .skip:focus{top:0}
-header{position:sticky;top:0;z-index:10;background:#fdfaf3f7;border-bottom:1px solid #dcded580}
+header{position:sticky;top:0;z-index:10;background:#fdfaf3;border-bottom:1px solid #dcded580}
 .bar,.head,footer .wrap{display:flex;align-items:center;justify-content:space-between;gap:15px}
 .bar{min-height:var(--top)}
 .brand,.github,nav,.actions,.text-link,.btn,.refs,.kicker{display:flex;align-items:center}
@@ -67,7 +67,17 @@ h1{font:900 clamp(56px,5.45vw,84px)/1.24 "Songti SC",STSong,SimSun,serif;letter-
 #frame>.refs{margin-top:12px}
 #frame .gate,.systems b{color:#9c411a;font-weight:600}
 .systems{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(255px,100%),1fr));gap:12px;margin-top:18px}
-.systems article,.systems iframe{width:100%;min-height:194px;border:1px solid var(--line);border-radius:14px;background:white;padding:14px}
+.river-case{display:grid;grid-template-columns:minmax(200px,26%) 1fr;gap:18px;align-items:center;margin:16px 0;padding:16px;border:1px solid var(--line);border-radius:16px;background:#fff}
+.river-case iframe{width:100%;height:256px;border:0}
+.river-case p{margin-top:5px;font-size:15px}
+.tradeoffs summary{cursor:pointer;color:var(--green);font-weight:700;padding:10px 0}
+.tradeoffs summary::after{content:' ＋'}
+.tradeoffs[open] summary::after{content:' －'}
+.tradeoffs ul{list-style:none;padding:0;display:grid;gap:8px}
+.tradeoffs li{border-left:3px solid var(--green);padding-left:12px;font-size:15px}
+.tradeoffs span{display:block;color:var(--dim)}
+@media(max-width:650px){.river-case{grid-template-columns:1fr;gap:6px;padding:12px}}
+.systems article{width:100%;min-height:194px;border:1px solid var(--line);border-radius:14px;background:white;padding:14px}
 .systems article{display:flex;flex-direction:column;gap:5px;font-size:14px}
 .systems h3{display:flex;justify-content:space-between;flex-wrap:wrap;margin-bottom:3px}
 .systems h3 small{color:var(--green);background:var(--soft);padding:2px 6px;border-radius:6px}

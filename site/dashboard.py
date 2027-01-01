@@ -1,12 +1,51 @@
 """Render reviewed engineering facts, never import the prototype."""
 from html import escape
 import re
+from urllib.parse import urlencode
+
+
+def river_sketch():
+    """A fixed illustrative diagram with CSS masks, independent of the prototype."""
+    rows = ('##...~..#', '.....~...', '..A*B....', '.#...~~..', '.....~..C')
+    people = {ch: (x, y) for y, row in enumerate(rows) for x, ch in enumerate(row) if ch in 'ABC'}
+    tiles = {'.': ('grass', ''), '#': ('stone', '▪'), '~': ('water', '≈'), '*': ('fruit', '●')}
+    cells = []
+    for y, row in enumerate(rows):
+        for x, ch in enumerate(row):
+            visible = ''.join(k for k, (a, b) in people.items() if abs(x-a) + abs(y-b) <= 2)
+            kind, symbol = tiles.get(ch, ('person', ch))
+            cells.append(f'<i data-cell="{x},{y}" data-view="{visible}"><b class="{kind}">{symbol}</b></i>')
+    return '''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>河岸视野对照</title>
+    <style>
+    body{margin:0;color:#174f46;font:14px/1.5 system-ui;text-align:center}
+    input{position:absolute;opacity:0;width:1px;height:1px}
+    label{cursor:pointer;display:inline-block;min-width:20%;line-height:38px;border-radius:10px;font-weight:bold}
+    input:focus-visible+label{outline:2px solid #ba5000;outline-offset:-3px}
+    input:checked+label{color:white;background:#14594a}
+    div{margin:10px auto 6px;display:grid;width:min(100%,270px);grid-template-columns:repeat(9,1fr);gap:2px}
+    i{background:#e1e3e1;border-radius:4px;aspect-ratio:1;overflow:hidden}
+    b{display:grid;place-items:center;height:100%;font:bold 15px system-ui;color:#264d39;background:#d9ecd1}
+    .stone{background:#86968d;color:white}.water{background:#9bd7e2;color:#185975}
+    .person{color:white;background:#14594a}.fruit{color:#ab370a;background:#ffdfa7}
+    #A:checked~div i:not([data-view*=A]) b,#B:checked~div i:not([data-view*=B]) b,
+    #C:checked~div i:not([data-view*=C]) b{visibility:hidden}
+    </style><body>
+    <input id="all" type="radio" name="view" checked><label for="all">全图</label>
+    <input id="A" type="radio" name="view"><label for="A">A</label>
+    <input id="B" type="radio" name="view"><label for="B">B</label>
+    <input id="C" type="radio" name="view"><label for="C">C</label>
+    <div>''' + ''.join(cells) + '''</div>静态样景 · ● 果子　≈ 水<br>灰色表示视野之外</body></html>'''
 
 
 def render(board, root, base):
     systems = board['systems']
     if board['executed'] is not False or [s['id'] for s in systems] != list('WBCMSJO'):
         raise ValueError('复核运行边界与系统清单')
+    if [item['area'] for item in board['work']] != ['产品', '研发', '研究', '管理', '可视化']:
+        raise ValueError('检查五项工作与风险')
+    work = ''.join(f'<li><b>{escape(item["area"])}</b> {escape(item["decision"])}'
+                   f'<span>{escape(item["risk"])}</span></li>' for item in board['work'])
+    repo, revision = base.rstrip('/').rsplit('/blob/', 1)
     names = {}
     cards = []
     for s in systems:
@@ -21,23 +60,23 @@ def render(board, root, base):
             refs.append(f'<a href="{escape(base+path)}">{path.split("/")[-1]}</a>')
         needs = '、'.join(names[k] for k in s['needs']) or '基础规则'
         names[s['id']] = escape(s['name'])
-        cards.append(f'''<article><h3>{names[s['id']]} <small>{escape(s['state'])}</small></h3>
+        draft = urlencode(dict(title=f'Frame 01 · {s["name"]}：',
+                               body=f'版本：{revision}\n已有：{s["done"]}\n待验：{s["gap"]}\n\n'
+                                    '我认为哪里不对：\n一个可复核的匿名例子：\n'))
+        refs.append(f'<a href="{escape(repo)}/issues/new?{escape(draft)}" data-feedback="frame" '
+                    f'aria-label="反馈：{names[s["id"]]}">反馈这项 ↗</a>')
+        cards.append(f'''<article id="frame-{s['id']}"><h3>{names[s['id']]} <small>{escape(s['state'])}</small></h3>
             <p>{escape(s['done'])}</p><p><b>待验</b> {escape(s['gap'])}</p>
             <small>依赖 · {needs}</small><div class="refs">{''.join(refs)}</div></article>''')
-    # Hand-drawn example; no image, navigation, scripts, requests or world data.
-    sketch = '''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
-    <style>body{margin:0;color:#20564e;font:14px/1.6 system-ui;text-align:center}
-    pre{background:#eaf1e9;border-radius:12px;padding:10px;margin:0 0 6px;
-    font:bold 18px/1.1 monospace;letter-spacing:.4em}</style>
-    <pre>##...~..#
-.....~...
-..A*B....
-.#...~~..
-.....~..C</pre>静态样景 · A 和 B 看得见果子 *，C 看不见。</html>'''
+    sketch = river_sketch()
     return f'''<div class="head"><h2>世界骨架</h2><b>{escape(board['milestone'])}</b></div>
       <h3 class="chain">{escape(board['chain'])}</h3>
       <p>{escape(board['now'])}</p><p class="gate">{escape(board['intervention'])}</p>
-      <div class="systems"><iframe sandbox title="静态样景：同一片河岸，三种视野" srcdoc="{escape(sketch)}"></iframe>
+      <div class="river-case"><iframe sandbox title="静态样景：同一片河岸，三种视野" srcdoc="{escape(sketch)}"></iframe>
+      <div><h3>一颗果子，三个视角</h3><p>点 A、B、C 切换视野。白天能看两格。A 很饿，B 很累，两人都能看见果子，但看不见对方的饥饿或疲劳。C 在河对岸，看不见他们，也有自己的时间。</p>
+      <p><b>手写对照</b> · 假如两人都伸手，只有一人能拿到。另一人可以记得落空。若只是说愿意送，果子依旧在原来的背包里。</p></div></div>
+      <details class="tradeoffs"><summary>这版做了哪些取舍？看五项工作与风险</summary><ul>{work}</ul></details>
+      <div class="systems">
       {''.join(cards)}</div>
       <div class="refs"><a href="{escape(base)}docs/frame01.md">分工、风险与里程碑</a>
       <a href="{escape(base)}experiments/frame01/wiring.py">接线源码</a>

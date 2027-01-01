@@ -21,7 +21,7 @@ Start-Process -FilePath ".\site\_build\index.html"
 
 | 内容 | 更新位置 | 核对方式 |
 | --- | --- | --- |
-| 七系统、进度、接线与干预 | [工程记录](../docs/progress/frame.json) | `status.json.frame` 与页面共用该记录。`needs` 引用前置系统，证据链接锁定构建版本。构建拒绝未知状态、倒置依赖和 `executed` 非假。只读文本，不导入实验代码。 |
+| 七系统、进度、接线与干预 | [工程记录](../docs/progress/frame.json) | `status.json.frame` 与页面共用该记录。`work` 列五项工作的取舍与风险，`needs` 引用前置系统，证据和反馈草稿带构建版本。构建拒绝未知状态、倒置依赖和 `executed` 非假。只读文本，不导入实验代码。 |
 | 当前阶段、研究时间线、六个方向与实验解读 | [项目记录](../docs/progress/overview.json) | 负责人确认阶段。六个方向是阅读分类，不是项目排期。 |
 | 研究问题、状态、来源、相互关联 | [问题记录](../docs/progress/topics.json) | 编号固定。关联表示一起阅读，不自动推定依赖或验收。每项至少一个公开依据。 |
 | 分项结果与开发例数量 | [首页表格](../README.md) | 构建时读取，分项对数须与[验收摘要](../experiments/final-v1/index.md)一致。 |
