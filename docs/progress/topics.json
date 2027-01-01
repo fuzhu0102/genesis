@@ -395,10 +395,11 @@
     "id": "E1",
     "title": "覆盖每个实体",
     "question": "从没见过修桥人的船夫，他的经历也能接得上吗？",
-    "known": "只查已有日志，分不清下游无人还是漏掉了船夫。有限场景可用独立名册核对，也要包括与桥毫无关系的个体。",
+    "known": "离线首轮有两对覆盖材料的过程完全相同，补上独立范围后才分出合规与遗漏。不能让已有日志自己证明没有漏人。",
     "open": "开放世界里，怎样找到独立于现有记录的覆盖依据？",
     "state": "open",
     "sources": [
+      "experiments/b02/wave01.md",
       "experiments/b02/preflight.md",
       "experiments/b02/README.md",
       "docs/continuity/world-cases.md",
@@ -415,10 +416,11 @@
     "id": "E2",
     "title": "物件的延续",
     "question": "木料被拆开又造了桥，哪些东西还延续着？",
-    "known": "现有约束要求追查物件的变化和消耗。",
+    "known": "旧屋、仓库和工棚可以都交齐清单，同一批木料却被算了两遍。核对去向不能只数清单。",
     "open": "不同类型物件的延续、新生和消耗该怎样判定？",
     "state": "open",
     "sources": [
+      "experiments/b02/wave01.md",
       "docs/decisions/index.md",
       "docs/continuity/decision-path.md"
     ],
@@ -432,10 +434,11 @@
     "id": "E3",
     "title": "决定者的延续",
     "question": "一个读过全部档案的继任者，怎样和原来的人区分？",
-    "known": "同名、档案和发令权都能交给继任者。即使醒来后的回答也一样，仍缺少谁承接了未完成判断的证据。",
+    "known": "离线首轮有 8 张卡即使补齐给定依据，也分不清未完成的判断由谁承接。权限可以核对，不能拿它证明身份。",
     "open": "什么独立证据能把原决定者的延续和接替者读档区分开？",
     "state": "open",
     "sources": [
+      "experiments/b02/wave01.md",
       "experiments/b02/preflight.md",
       "experiments/b02/README.md",
       "research/b02/sleep.md",
@@ -456,6 +459,7 @@
     "open": "怎样区分工具暂时代劳、本人学会，以及工具提前替人决定？",
     "state": "open",
     "sources": [
+      "experiments/b02/wave01.md",
       "experiments/b02/preflight.md",
       "research/b02/measures.md",
       "experiments/b02/README.md",
@@ -477,6 +481,7 @@
     "open": "中断或更正后，怎样保证各方共同历史一致？",
     "state": "open",
     "sources": [
+      "experiments/b02/wave01.md",
       "experiments/b02/README.md",
       "research/b02/sleep.md",
       "docs/continuity/world-cases.md",
