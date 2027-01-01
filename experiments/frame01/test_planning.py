@@ -200,6 +200,7 @@ class Planning(unittest.TestCase):
             self.assertEqual(tuple((c.verb, c.peer) for c in t.plan), ((verb, 'Z'),))
         hungry = replace(b, hunger=10)
         willing = deliberate(hungry, Mind(past=(offer,)), v, 'social', None, ())
+        self.assertEqual(getattr(willing, 'topic', None), 'social')
         self.assertEqual(willing.plan, (Choice('give', peer='Z', reason='gave'),))
         t = deliberate(hungry, Mind(past=(offer,), veto=('give',)), v, 'social', None, ())
         self.assertFalse(t.plan)

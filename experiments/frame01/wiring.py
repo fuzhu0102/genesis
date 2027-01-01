@@ -4,7 +4,7 @@ from association import retrieve
 from agenda import Resistance, consider, retain
 from boundary import Journal, Stop, TRIAL_PATH, roster, summary
 from continuity import Record, Thread, prior_for
-from control import Ballot, resolve
+from control import prepare
 from effects import settle
 from experience import anticipate, incline, remember
 from frame import Scene, Person, Trace, sense
@@ -27,23 +27,26 @@ def trial(initial: Scene, limit: int, stop: Stop) -> dict[str, int]:
                 p = owners[key]
                 old = prior_for(p, current.tick)
                 view = sense(current, key)
-                urge = incline(old.archive, p.body, p.mind, view)
-                commitment = old.record.considered if old.skill.remaining else ''
-                review = consider(p.body, p.mind, view, urge, old.tasks, commitment, old.resistance, old.archive)
+                focus = old.record.thought.work if old.record else None
+                urge = incline(old.archive, p.body, p.mind, view, focus)
+                draft = prepare(key, current.tick, p.body.at, old.record.permission if old.record else None,
+                                old.archive.episodes[-1] if old.record else None, urge.routine)
+                review = consider(p.body, p.mind, view, urge, old.tasks, draft.aim, old.resistance, old.archive)
                 considered = review.goal
                 work = next((t for t in old.tasks if t.goal == considered), None)
                 cues = retrieve(considered, urge.lessons[::-1])
                 idea = deliberate(p.body, p.mind, view, considered, work, cues, review.exchange)
                 tasks = retain(old.tasks, considered, idea.work)
-                vote = Ballot(key, current.tick, urge.goal, urge.proposal, idea.plan,
-                              urge.veto, idea.work is not None, considered, idea.veto, review, idea.rejected)
-                permit = resolve(key, current.tick, p.mind.veto, commitment, old.skill.remaining, vote)
-                motion = dispatch(p.body, p.mind, view, old.skill, permit.grant, permit.stop)
-                path = old.skill.remaining if permit.grant is None else permit.grant
+                intervene = idea.plan or idea.veto or idea.rejected or review.objections
+                permit = idea.amend(draft, review) if intervene else draft
+                continuing = permit.source == 'ongoing' and permit.grant == old.skill.remaining
+                motion = dispatch(p.body, p.mind, view, old.skill, None if continuing else permit.grant,
+                                  permit.stop, urge.flinch)
+                path = permit.grant
                 resistance = (Resistance(key, current.tick, path[0], motion.reason)
                               if path and motion.reason != 'approved' else None)
                 expected = anticipate(old.archive, view, motion.order)
-                record = Record(view, urge, considered, cues, idea, permit, motion, expected, review)
+                record = Record(view, urge, considered, cues, idea, permit, motion, expected, review, draft)
                 prepared[key] = old, record, tasks, resistance
                 orders[key] = motion.order
             changes = settle(current, orders)
@@ -55,11 +58,12 @@ def trial(initial: Scene, limit: int, stop: Stop) -> dict[str, int]:
                     continue
                 old, record, tasks, resistance = prepared[key]
                 effect = changes.effects[key]
-                aim = record.impulse.goal if record.permission.source == 'impulse' else record.considered
+                target = record.permission.interrupted
+                correction = (target[0] - p.body.at[0], target[1] - p.body.at[1]) if target else None
                 archive = remember(old.archive, p.body, record.view, orders[key], effect, record.expected,
-                                   aim if record.motion.reason == 'approved' else '',
+                                   record.permission.aim if record.motion.reason == 'approved' else '',
                                    resistance.attempted if resistance else None,
-                                   resistance.reason if resistance else '')
+                                   resistance.reason if resistance else '', correction)
                 skill = (confirm(record.motion.skill, effect) if record.motion.skill.pending is not None
                          else record.motion.skill)
                 trace = Trace(current.tick, effect.body.at, orders[key].verb, effect.outcome,

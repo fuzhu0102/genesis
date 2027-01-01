@@ -3,7 +3,7 @@
 remember 取动作前的身体、视野和同拍回执。近四条保留细节，更早的只保留
 按动作、地形、交互对象分组的得失、情境和身体变化（最近十六组，每组四次）。
 incline 按当前线索重估候选。lessons 是亲历短句（新到旧），recall 区分
-亲历、类比、概括及短时余波。veto 只对本拍有效；give/take 仍需本人当下批准。
+亲历、类比、概括及短时余波。aversion 表示抵触，不是本人的否决。
 
 局限：同期变化和短时后续得失都不证明因果；类比可能误导。
 注意、情绪为候选取舍和活跃记忆的可查标签，不是主观体验证据。
@@ -30,6 +30,8 @@ class Episode:
     context: tuple[bool, ...] = ()
     goal: str = ''
     changes: tuple[int, int, int, int] = (0, 0, 0, 0)
+    stride: Point | None = None
+    interrupted: Point | None = None
 
     @property
     def value(self) -> int:
@@ -99,7 +101,7 @@ def _context(b, v):
 
 
 def remember(a: Archive, b: Body, v: View, order: Choice, e: Effect, expected: str, goal='',
-             attempted: Choice | None = None, barrier: str = '') -> Archive:
+             attempted: Choice | None = None, barrier: str = '', interrupted: Point | None = None) -> Archive:
     _check(a, b, v)
     outcomes = {'move': 'moved', 'pick': 'picked', 'cut': 'cut', 'build': 'built',
                 'drink': 'drank', 'eat': 'ate', 'rest': 'rested', 'wait': 'still',
@@ -122,7 +124,11 @@ def remember(a: Archive, b: Body, v: View, order: Choice, e: Effect, expected: s
     relief = (b.hunger - after.hunger + b.thirst - after.thirst + b.tired - after.tired
               + 8 * (after.health - b.health) + stock)
     delta = (b.hunger - after.hunger, b.thirst - after.thirst, b.tired - after.tired, after.health - b.health)
-    event = Episode(v.tick, order.verb, at, tile, e.outcome, relief, expected, order.peer, _context(b, v), goal, delta)
+    stride = (at[0] - b.at[0], at[1] - b.at[1]) if e.outcome == 'moved' else None
+    if interrupted and (interrupted == stride or distance(interrupted, (0, 0)) != 1):
+        raise ValueError('invalid correction')
+    event = Episode(v.tick, order.verb, at, tile, e.outcome, relief, expected, order.peer,
+                    _context(b, v), goal, delta, stride, interrupted)
     episodes = (*a.episodes, event)
     gists = a.gists
     for old in episodes[:-4]:
@@ -144,18 +150,72 @@ def remember(a: Archive, b: Body, v: View, order: Choice, e: Effect, expected: s
 
 
 @dataclass(frozen=True)
+class Routine:
+    owner: str
+    tick: int
+    step: Choice
+    evidence: tuple[int, int]
+
+
+def _stride(a, b, m, v):
+    """Two practiced displacements, not a chosen destination or an urge score."""
+    if 'move' in m.veto:
+        return None
+    moves = [t for t in a.episodes if t.verb == 'move']
+    if len(moves) < 2:
+        return None
+    first, last = moves[-2:]
+    d = last.stride
+    if (not d or first.stride != d or distance(d, (0, 0)) != 1 or first.tile != last.tile
+            or first.outcome != 'moved' or last.outcome != 'moved' or last.at != b.at
+            or any(e.tick > first.tick and e.interrupted == d for e in a.episodes)
+            or any(t.tick > first.tick and t.barrier and t.attempted.verb == 'move' for t in a.attempts)):
+        return None
+    point = (b.at[0] + d[0], b.at[1] + d[1])
+    if point not in v.occupied and (point, last.tile) in v.tiles:
+        return Routine(b.key, v.tick, Choice('move', point), (first.tick, last.tick))
+    return None
+
+
+@dataclass(frozen=True)
+class Flinch:
+    owner: str
+    tick: int
+    at: Point
+    evidence: int
+
+
+def _flinch(a, b, v):
+    """One-shot conditioned inhibition. No inferred cause or alternate target."""
+    seen = set()
+    for e in reversed(a.episodes):
+        if e.verb != 'move' or e.at in seen:
+            continue
+        seen.add(e.at)
+        if (e.expected == 'moved' and e.outcome == 'blocked' and e.relief < 0
+                and e.context and e.context[0] == bool(v.near) and distance(b.at, e.at) == 1
+                and (e.at, e.tile) in v.tiles and e.at not in v.occupied
+                and not any(t.tick > e.tick and t.barrier == 'conditioned pause'
+                            and t.attempted.target == e.at for t in a.attempts)):
+            return Flinch(b.key, v.tick, e.at, e.tick)
+    return None
+
+
+@dataclass(frozen=True)
 class Impulse:
     owner: str
     tick: int
     goal: str
     proposal: Choice
-    veto: tuple[str, ...]
+    aversion: tuple[str, ...]
     lessons: tuple[str, ...]
     attention: str
     emotion: str
     recall: tuple[str, ...] = ()
     alternatives: tuple[str, ...] = ()
     exchanges: tuple[Choice, ...] = ()
+    routine: Routine | None = None
+    flinch: Flinch | None = None
 
 
 def _options(b: Body, m: Mind, v: View):
@@ -263,13 +323,17 @@ def _associate(a: Archive, c: Choice, at: Point, tile: str, context):
     return (-magnitude if total < 0 else magnitude), events, evidence
 
 
-def incline(a: Archive, b: Body, m: Mind, v: View) -> Impulse:
+def incline(a: Archive, b: Body, m: Mind, v: View, focus=None) -> Impulse:
     _check(a, b, v)
+    if focus and (focus.owner != b.key or not 0 <= focus.tick == v.tick - 1 or not focus.frontier):
+        raise ValueError('foreign or stale attentional set')
     _chronology(tuple(t.tick for t in m.past[-4:]), v.tick)
     danger = (b.at, '!') in v.tiles
     goal = 'shelter' if danger else 'explore'
     best = Choice('wait', reason='暂缓')
     retrieved, recall = [], []
+    if focus:
+        recall.append(f'未决#{focus.tick} {focus.goal} 同类线索优先')
     invitations, exchanges = [], []
     # 意外的余波短暂改变尝试新事的意愿，不把过往对象当成仍在场。
     carry = 0
@@ -297,7 +361,7 @@ def incline(a: Archive, b: Body, m: Mind, v: View) -> Impulse:
             invitations.append(c.score + bias)
         if abs(bias) > abs(tone):
             tone = bias
-        score = c.score + bias + (carry if aim == 'explore' else 0)
+        score = c.score + bias + (carry if aim == 'explore' else 0) + int(bool(focus and focus.goal == aim))
         if c.verb not in m.veto and score > best.score:
             goal = aim
             best = Choice(c.verb, c.target, c.peer, f'{aim} 经验{bias:+d}', score)
@@ -313,6 +377,7 @@ def incline(a: Archive, b: Body, m: Mind, v: View) -> Impulse:
                 aim, pressure = 'water', b.thirst
             else:
                 continue
+            pressure += int(bool(focus and focus.goal == aim))
             if aim != goal and pressure - 1 > best.score:
                 goal = aim
                 best = Choice('wait', reason=f'寻找通路 {at}', score=pressure - 1)
@@ -326,9 +391,6 @@ def incline(a: Archive, b: Body, m: Mind, v: View) -> Impulse:
             retrieved.append(t)
             recall.append(f'旧址#{t.tick} {_lesson(t)} 地形{t.tile}')
     lessons = tuple(_lesson(t) for t in reversed(a.episodes) if t in retrieved)
-    # 否决接口只有动词粒度；全部在场邀请都拒绝才补本拍否决。
-    veto = m.veto
-    if invitations and max(invitations) <= 0 and 'take' not in veto:
-        veto = (*veto, 'take')
-    return Impulse(b.key, v.tick, goal, best, veto, lessons, attention, emotion, tuple(recall),
-                   tuple(alternatives), tuple(c for c in exchanges if c.verb not in veto))
+    aversion = ('take',) if invitations and max(invitations) <= 0 else ()
+    return Impulse(b.key, v.tick, goal, best, aversion, lessons, attention, emotion, tuple(recall),
+                   tuple(alternatives), tuple(exchanges), _stride(a, b, m, v), _flinch(a, b, v))

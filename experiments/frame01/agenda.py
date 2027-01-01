@@ -67,7 +67,7 @@ def consider(b: Body, m: Mind, v: View, urge: Impulse, tasks: tuple[Work, ...],
     inquiry, objections = _inquire(b, target, samples)
     if inquiry:
         note += f'尝试差异 {inquiry.axes or "未分清"}，未证实因果；'
-    exchanges = {(c.verb, c.peer): c for c in urge.exchanges if c.peer in v.near and c.verb not in urge.veto}
+    exchanges = {(c.verb, c.peer): c for c in urge.exchanges if c.peer in v.near and c.verb not in m.veto}
     current = (urge.goal, exchanges.get((urge.proposal.verb, urge.proposal.peer)))
 
     def question(goal, why, exchange=None):

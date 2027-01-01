@@ -19,6 +19,18 @@ WEST = (0, 1)
 
 
 class RememberTests(unittest.TestCase):
+    def test_only_an_executed_stride_counts_and_an_override_leaves_a_trace(self):
+        b = Body('A', HERE, 1, 0)
+        v = View(2, HERE, ((HERE, '.'), (WEST, '.'), (EAST, '.')), ())
+        step = Choice('move', WEST)
+        went = Effect(replace(b, at=WEST, tired=1), 'moved', 2, step)
+        e = remember(Archive('A'), b, v, step, went, 'moved', 'explore').episodes[-1]
+        self.assertEqual(getattr(e, 'stride', None), (-1, 0))
+        missed = Effect(replace(b, tired=1), 'blocked', 2, step)
+        self.assertIsNone(remember(Archive('A'), b, v, step, missed, 'moved').episodes[-1].stride)
+        changed = remember(Archive('A'), b, v, step, went, 'moved', interrupted=(1, 0))
+        self.assertEqual(changed.episodes[-1].interrupted, (1, 0))
+
     def test_motor_attempt_is_distinct_from_wait_and_environment_block(self):
         self.assertTrue(hasattr(exp, 'Attempt'))
         b = Body('K', HERE, 11, 10, ('fruit',))
@@ -130,6 +142,57 @@ class RememberTests(unittest.TestCase):
 
 
 class ImpulseTests(unittest.TestCase):
+    def test_unexpected_obstruction_conditions_only_the_seen_approach(self):
+        b = Body('A', HERE, 0, 1)
+        view = View(4, HERE, ((HERE, '.'), (EAST, '.'), (WEST, '.')), ('B',))
+        loss = Episode(1, 'move', EAST, '.', 'blocked', -1, 'moved', context=(True, False, False, False))
+        self.assertIn('flinch', exp.Impulse.__dataclass_fields__)
+        self.assertEqual(exp.incline(Archive('A', (loss,)), b, Mind(), view).flinch,
+                         exp.Flinch('A', 4, EAST, 1))
+        for event, seen in ((replace(loss, expected='blocked'), view), (replace(loss, relief=0), view),
+                            (replace(loss, outcome='moved'), view), (loss, replace(view, near=())),
+                            (loss, replace(view, tiles=((HERE, '.'), (WEST, '.'))))):
+            self.assertIsNone(exp.incline(Archive('A', (event,)), b, Mind(), seen).flinch)
+        for later in (replace(loss, tick=3, outcome='moved'), replace(loss, tick=3, expected='blocked')):
+            self.assertIsNone(exp.incline(Archive('A', (loss, later)), b, Mind(), view).flinch)
+        attempt = exp.Attempt(3, Choice('move', EAST), (0, 0, 1, 6), 'conditioned pause')
+        self.assertIsNone(exp.incline(Archive('A', (loss,), attempts=(attempt,)), b, Mind(), view).flinch)
+
+    def test_an_unfinished_question_primes_a_visible_cue_without_granting_it(self):
+        from planning import Work
+        import inspect
+        self.assertIn('focus', inspect.signature(exp.incline).parameters)
+        b = Body('A', HERE, 0, 2, thirst=2)
+        v = View(5, HERE, ((HERE, '.'), (EAST, '~')), ())
+        old = Work('A', 4, 'water', HERE, ((Choice('move', WEST),),))
+        self.assertEqual(exp.incline(Archive('A'), b, Mind(), v).goal, 'rest')
+        alert = exp.incline(Archive('A'), b, Mind(), v, old)
+        self.assertEqual(alert.goal, 'water')
+        self.assertIsNone(alert.routine)
+        self.assertEqual(exp.incline(Archive('A'), b, Mind(), replace(v, tiles=((HERE, '.'),)), old).goal, 'rest')
+        for other in (replace(old, owner='B'), replace(old, tick=5), replace(old, tick=2)):
+            with self.assertRaises(ValueError):
+                exp.incline(Archive('A'), b, Mind(), v, other)
+
+    def test_practice_evokes_a_relative_step_even_when_attention_is_elsewhere(self):
+        self.assertIn('stride', Episode.__dataclass_fields__)
+        b = Body('A', (2, 0), 8, 2, ('fruit',))
+        view = View(4, b.at, ((b.at, '.'), ((3, 0), '.')), ())
+        first = Episode(0, 'move', (1, 0), '.', 'moved', -1, stride=(1, 0))
+        second = replace(first, tick=2, at=b.at)
+        history = Archive('A', (first, second))
+        urge = exp.incline(history, b, Mind(), view)
+        self.assertEqual(urge.goal, 'food')
+        self.assertEqual(urge.routine.step, Choice('move', (3, 0)))
+        self.assertEqual(urge.routine.evidence, (0, 2))
+        for changed in ((first,), (first, replace(second, outcome='blocked')),
+                        (first, replace(second, stride=(-1, 0))),
+                        (first, second, Episode(3, 'rest', b.at, '.', 'rested', 2, interrupted=(1, 0)))):
+            self.assertIsNone(exp.incline(Archive('A', changed), b, Mind(), view).routine)
+        for other in (replace(view, occupied=((3, 0),)), replace(view, tiles=((b.at, '.'), ((3, 0), '~')))):
+            self.assertIsNone(exp.incline(history, b, Mind(), other).routine)
+        self.assertIsNone(exp.incline(history, b, Mind(veto=('move',)), view).routine)
+
     def test_same_cue_opposite_experiences_change_action_attention_and_emotion(self):
         b = Body('A', HERE, 1, 2, thirst=1)
         v = View(5, HERE, ((HERE, '.'), (EAST, '~')), ())
@@ -171,7 +234,7 @@ class ImpulseTests(unittest.TestCase):
         offered = Trace(4, HERE, 'offer', 'offered', 'B')
         reconsider = exp.incline(Archive('A'), b, Mind(past=(offered,), veto=('give',)), v)
         self.assertEqual(reconsider.proposal.verb, 'wait')
-        self.assertEqual(reconsider.veto, ('give',))
+        self.assertNotIn(Choice('give', peer='B'), reconsider.exchanges)
         unseen = exp.incline(Archive('A'), b, Mind(past=(offered,)), replace(v, near=()))
         self.assertEqual(unseen.proposal.verb, 'wait')
 
@@ -226,10 +289,11 @@ class ImpulseTests(unittest.TestCase):
         accept = exp.incline(good, b, Mind(inbox=('B',)), v)
         other = exp.incline(bad, b, Mind(inbox=('B', 'C')), v)
         stale = exp.incline(good, b, Mind(inbox=('D',)), v)
-        self.assertEqual((refuse.proposal.verb, refuse.veto), ('wait', ('take',)))
+        self.assertIn(Choice('take', peer='B'), refuse.exchanges)
+        self.assertEqual((refuse.proposal.verb, refuse.aversion), ('wait', ('take',)))
         self.assertEqual(refuse.lessons, ('take:blocked@1,1',))
         self.assertEqual((accept.proposal.verb, accept.proposal.peer), ('take', 'B'))
-        self.assertEqual((other.proposal.peer, other.veto), ('C', ()))
+        self.assertEqual((other.proposal.peer, other.aversion), ('C', ()))
         self.assertEqual(stale.proposal.verb, 'wait')
 
     def test_explore_novel_free_visible_one_step_even_without_request(self):

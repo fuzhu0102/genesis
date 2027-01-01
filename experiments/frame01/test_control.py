@@ -1,123 +1,99 @@
-"""Isolated owner control, no perception, planning, movement or feedback calls."""
+"""Each case supplies its own draft or observation. No step drives another stage."""
+from dataclasses import replace
 from pathlib import Path
 import sys
 from unittest import TestCase
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import control
+from agenda import Question
+from experience import Routine, Episode
 from frame import Choice
+from planning import Thought, Work
+
+STEP = Choice('move', (3, 0))
+PICK = Choice('pick', (4, 0))
+GIVE = Choice('give', peer='B')
+WATER = Question('water', (), 'thinking about water')
+OPEN = Thought('N', 5, Work('N', 5, 'water', (2, 0), ((),)), (), (), 'pending', topic='water')
 
 
 class Control(TestCase):
-    def test_personal_review_is_not_an_impulse_and_refusal_is_not_silence(self):
-        from agenda import Question
-        from control import resolve, Ballot
-        from dataclasses import replace
-        self.assertIn('rejected', Ballot.__dataclass_fields__)
-        eat, offer = Choice('eat'), Choice('offer', peer='C')
-        reviewed = Question('social', (), 'independent review', exchange=offer)
-        vote = Ballot('A', 2, 'food', eat, (offer,), (), False, 'social', (), reviewed)
-        self.assertEqual(resolve('A', 2, (), '', (), vote).grant, (offer,))
-        wrong = replace(vote, plan=(Choice('give', peer='C'),))
-        self.assertEqual(resolve('A', 2, (), '', (), wrong).grant, (eat,))
-        wrong = replace(vote, plan=(Choice('offer', peer='B'),))
-        self.assertEqual(resolve('A', 2, (), '', (), wrong).grant, (eat,))
-        give = Choice('give', peer='C', score=5)
-        refusal = replace(vote, goal='social', impulse=give, plan=(), rejected=(Choice('give', peer='C'),),
-                          review=replace(reviewed, exchange=give))
-        self.assertTrue(resolve('A', 2, (), '', (), refusal).stop)
-        self.assertEqual(resolve('A', 2, (), '', (), replace(refusal, rejected=())).grant, (give,))
-        self.assertEqual(resolve('A', 2, (), '', (), replace(refusal, rejected=(Choice('give', peer='B'),))).grant, (give,))
+    def test_a_finished_plan_cannot_acquire_a_new_purpose_by_relabelling(self):
+        self.assertIn('topic', Thought.__dataclass_fields__)
+        completed = Thought('N', 5, None, (STEP, PICK), (), 'found a route', topic='food')
+        with self.assertRaises(ValueError):
+            completed.amend(control.Program('N', 5, 'idle', (), ''), WATER)
 
-    def test_thinking_does_not_cancel_an_unrelated_skill(self):
-        self.assertTrue((HERE / 'control.py').is_file(), 'no owner handoff')
-        from control import Ballot, resolve
-        underway = (Choice('move', (1, 0)), Choice('pick', (2, 0)))
-        hand = Ballot('N', 5, 'food', Choice('rest'), (), (), True)
-        answer = resolve('N', 5, (), 'food', underway, hand)
-        self.assertIsNone(answer.grant)
-        self.assertFalse(answer.stop)
-        self.assertEqual(answer.source, 'skill')
+    def test_an_unpractised_urge_is_not_permission(self):
+        self.assertTrue(hasattr(control, 'prepare'))
+        draft = control.prepare('N', 5, (2, 0), None, None, None)
+        self.assertFalse(draft.grant)
+        self.assertEqual(draft.source, 'idle')
+        self.assertFalse(draft.stop)
 
-    def test_rival_goals_and_revocation(self):
-        from control import Ballot, resolve
-        underway = (Choice('pick', (1, 0)),)
-        for changed, blocked in [('rest', ()), ('food', ('pick',))]:
-            vote = Ballot('N', 5, changed, Choice('rest'), (), blocked, True)
-            ans = resolve('N', 5, (), 'food', underway, vote)
-            self.assertEqual(ans.grant, (Choice('rest'),))
-            self.assertNotEqual(ans.source, 'skill')
-
-    def test_opposition_can_leave_no_action(self):
-        from control import Ballot, resolve
-        offer = Choice('offer', peer='K')
-        vote = Ballot('N', 5, 'social', offer, (Choice('give', peer='K'),), ('offer',), False)
-        ans = resolve('N', 5, ('give',), '', (), vote)
-        self.assertTrue(ans.stop)
-        self.assertEqual(ans.grant, ())
-
-    def test_a_plan_is_a_proposal_not_a_second_controller(self):
-        from control import Ballot, resolve
-        plan = (Choice('move', (1, 0)), Choice('pick', (2, 0)))
-        vote = Ballot('N', 5, 'food', Choice('wait'), plan, (), False)
-        ans = resolve('N', 5, (), '', (), vote)
-        self.assertEqual(ans.grant, plan)
-        self.assertEqual(ans.source, 'thought')
-        for owner, tick in [('N', 4), ('N', 6), ('K', 5)]:
+    def test_only_a_practiced_local_step_can_fill_an_empty_program(self):
+        self.assertTrue(hasattr(control, 'prepare'))
+        routine = Routine('N', 5, STEP, (1, 3))
+        draft = control.prepare('N', 5, (2, 0), None, None, routine)
+        self.assertEqual((draft.source, draft.grant, draft.aim), ('habit', (STEP,), ''))
+        for bad in (replace(routine, tick=4), replace(routine, owner='Q'), replace(routine, evidence=(1, 5)),
+                    replace(routine, evidence=(3, 3)), replace(routine, step=GIVE),
+                    replace(routine, step=Choice('move', (4, 0))), replace(routine, step=Choice('eat'))):
             with self.assertRaises(ValueError):
-                resolve(owner, tick, (), '', (), vote)
+                control.prepare('N', 5, (2, 0), None, None, bad)
 
-    def test_no_deferred_gift_and_no_transfer_by_momentum(self):
-        from control import Ballot, resolve
-        offer, give = Choice('offer', peer='Y'), Choice('give', peer='Y')
-        suggestion = Ballot('N', 4, 'social', Choice('wait'), (offer, give), (), False)
-        self.assertEqual(resolve('N', 4, (), '', (), suggestion).grant, (offer,))
-        waiting = Ballot('N', 4, 'social', Choice('wait'), (), (), True)
-        self.assertNotEqual(resolve('N', 4, (), 'social', (give,), waiting).grant, None)
+    def test_continuation_depends_on_own_effect_not_topic_or_motor_advice(self):
+        self.assertTrue(hasattr(control, 'Program'))
+        old = control.Program('N', 4, 'thought', (Choice('cut', (3, 0)), STEP, PICK), 'food')
+        last = Episode(4, 'cut', (3, 0), 'T', 'cut', -1, goal='food')
+        draft = control.prepare('N', 5, (2, 0), old, last, Routine('N', 5, Choice('move', (1, 0)), (1, 3)))
+        self.assertEqual((draft.source, draft.grant, draft.aim), ('ongoing', (STEP, PICK), 'food'))
+        for outcome in (replace(last, outcome='blocked'), Episode(4, 'wait', (2, 0), '.', 'still', 0)):
+            self.assertEqual(control.prepare('N', 5, (2, 0), old, outcome, None).grant, ())
+        for invalid in (replace(old, tick=2), replace(old, owner='X'), replace(old, grant=(STEP, GIVE))):
+            with self.assertRaises(ValueError):
+                control.prepare('N', 5, (2, 0), invalid, last, None)
 
-    def test_slow_result_does_not_preempt_a_changed_goal(self):
-        from control import Ballot, resolve
-        self.assertIn('considered', Ballot.__dataclass_fields__)
-        old = Ballot('N', 5, 'shelter', Choice('move', (0, 1)), (Choice('eat'),), (), False,
-                     considered='food', opposition=('move',))
-        decision = resolve('N', 5, (), 'food', (Choice('eat'),), old)
-        self.assertEqual(decision.grant, (Choice('move', (0, 1)),))
-        self.assertEqual(decision.source, 'impulse')
-        self.assertIn('superseded', decision.reason)
+    def test_a_new_question_cannot_cancel_a_previously_approved_route(self):
+        self.assertTrue(hasattr(OPEN, 'amend'))
+        draft = control.Program('N', 5, 'ongoing', (STEP, PICK), 'food')
+        self.assertEqual(OPEN.amend(draft, WATER), draft)
+        self.assertEqual(replace(OPEN, work=None).amend(draft, WATER), draft)
+        self.assertTrue(replace(OPEN, veto=('move',)).amend(draft, WATER).stop)
+        changed = replace(OPEN, work=None, plan=(Choice('drink', (2, 1)),))
+        self.assertEqual(changed.amend(draft, WATER).aim, 'water')
+        self.assertEqual(changed.amend(draft, WATER).grant, changed.plan)
+        self.assertEqual(replace(OPEN, veto=('pick',)).amend(draft, WATER).grant, (STEP,))
 
-    def test_slow_veto_applies_while_proposal_unfinished(self):
-        from control import Ballot, resolve
-        self.assertIn('opposition', Ballot.__dataclass_fields__)
-        vote = Ballot('N', 5, 'explore', Choice('move', (0, 1)), (), (), True,
-                      considered='explore', opposition=('move',))
-        self.assertTrue(resolve('N', 5, (), 'explore', (Choice('move', (0, 1)),), vote).stop)
+    def test_interrupting_a_habit_is_not_the_same_as_performing_it(self):
+        self.assertTrue(hasattr(OPEN, 'amend'))
+        draft = control.Program('N', 5, 'habit', (STEP,), '')
+        self.assertEqual(OPEN.amend(draft, WATER), draft)
+        stop = OPEN.amend(draft, replace(WATER, objections=(replace(STEP, score=9),)))
+        self.assertTrue(stop.stop)
+        self.assertEqual(stop.interrupted, STEP.target)
+        for action, interrupted in ((Choice('rest'), STEP.target), (replace(STEP, reason='moved'), None)):
+            changed = replace(OPEN, work=None, plan=(action,)).amend(draft, WATER)
+            self.assertEqual((changed.source, changed.interrupted), ('thought', interrupted))
+        for wrong in (replace(OPEN, tick=4), replace(OPEN, owner='X'), replace(OPEN, plan=(STEP,)),
+                      replace(OPEN, veto=('wait',)), replace(OPEN, work=replace(OPEN.work, goal='rest'))):
+            with self.assertRaises(ValueError):
+                wrong.amend(draft, WATER)
 
-    def test_social_planning_cannot_swap_a_person_or_escalate_an_offer(self):
-        from control import Ballot, resolve
-        selected = Choice('take', peer='C')
-        for proposal, alternative in ((selected, Choice('take', peer='B')),
-                                      (Choice('offer', peer='C'), Choice('give', peer='C'))):
-            vote = Ballot('N', 5, 'social', proposal, (alternative,), (), False)
-            self.assertEqual(resolve('N', 5, (), '', (), vote).grant, (proposal,))
-
-    def test_current_counterproposal_can_win_but_not_borrow_a_gift(self):
-        from control import Ballot, resolve
-        self.assertIn('review', Ballot.__dataclass_fields__)
-        from agenda import Question
-        urgent = Question('water', (), 'near dehydration')
-        plan = (Choice('drink', (1, 0)),)
-        hand = Ballot('A', 6, 'rest', Choice('rest'), plan, (), False, 'water', (), urgent)
-        self.assertEqual(resolve('A', 6, (), '', (), hand).grant, plan)
-        from dataclasses import replace
-        denial = replace(hand, plan=(), pending=True, review=Question('water', (Choice('rest'),), 'conflict'))
-        self.assertTrue(resolve('A', 6, (), '', (), denial).stop)
-        stale = replace(hand, review=Question('food', (), 'different concern'))
-        self.assertEqual(resolve('A', 6, (), '', (), stale).grant, (Choice('rest'),))
-        transfer = replace(hand, plan=(Choice('give', peer='B'),))
-        self.assertEqual(resolve('A', 6, (), '', (), transfer).grant, (Choice('rest'),))
-
-    def test_fresh_objection_overrides_previous_path(self):
-        from control import Ballot, resolve
-        plan = (Choice('rest'),)
-        vote = Ballot('N', 4, 'rest', Choice('wait'), plan, (), False)
-        self.assertEqual(resolve('N', 4, (), 'rest', (Choice('move', (2, 0)),), vote).grant, plan)
+    def test_current_consent_never_extends_to_another_verb_peer_or_tick(self):
+        self.assertTrue(hasattr(OPEN, 'amend'))
+        draft = control.Program('N', 5, 'idle', (), '')
+        offer = Choice('offer', peer='B')
+        q = Question('social', (), 'reconsider', exchange=offer)
+        offer_now = replace(OPEN, work=None, plan=(offer, GIVE), topic='social')
+        self.assertEqual(offer_now.amend(draft, q).grant, (offer,))
+        for wrong in (GIVE, replace(offer, peer='C'), Choice('take', peer='B')):
+            self.assertTrue(replace(offer_now, plan=(wrong,)).amend(draft, q).stop)
+        give = replace(offer_now, plan=(GIVE,))
+        selected = replace(q, exchange=GIVE)
+        self.assertTrue(replace(give, rejected=(replace(GIVE, score=8),)).amend(draft, selected).stop)
+        self.assertEqual(replace(give, rejected=(replace(GIVE, peer='C'),)).amend(draft, selected).grant, (GIVE,))
+        self.assertTrue(replace(give, plan=(), rejected=(GIVE,)).amend(draft, selected).stop)
+        self.assertFalse(replace(give, plan=()).amend(draft, selected).stop)
+        self.assertEqual(replace(give, topic='water', plan=(STEP, GIVE)).amend(draft, WATER).grant, (STEP,))

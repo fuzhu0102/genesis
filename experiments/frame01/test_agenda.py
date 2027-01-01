@@ -12,6 +12,18 @@ from planning import Work
 
 
 class AgendaTests(unittest.TestCase):
+    def test_an_aversive_association_cannot_remove_a_personal_option(self):
+        from agenda import consider
+        b = Body('K', (0, 0), 5, 1)
+        v = View(6, b.at, ((b.at, '.'),), ('C',))
+        take = Choice('take', peer='C')
+        urge = Impulse('K', 6, 'rest', Choice('rest'), ('take',), (), 'rest', '戒备',
+                       alternatives=('rest', 'social'), exchanges=(take,))
+        rest = Episode(1, 'rest', b.at, '.', 'rested', -2, goal='rest', changes=(0, 0, 1, -1))
+        event = Episode(2, 'take', b.at, '.', 'received', 0, peer='C', goal='social')
+        q = consider(b, Mind(inbox=('C',)), v, urge, (), '', None, Archive('K', (rest, event)))
+        self.assertEqual(q.exchange, take)
+
     def test_motor_hypothesis_is_induced_and_retracted_by_counterevidence(self):
         from agenda import consider, Resistance
         import experience

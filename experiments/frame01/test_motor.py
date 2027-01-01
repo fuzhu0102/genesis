@@ -8,6 +8,34 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 
 class TestMotor(unittest.TestCase):
+    def test_conditioned_pause_neither_retargets_nor_depends_on_a_thought(self):
+        from frame import Body, Mind, View, Choice
+        import inspect, motor, experience
+        self.assertIn('flinch', inspect.signature(motor.dispatch).parameters)
+        b = Body('A', (1, 0), 0, 1)
+        v = View(4, b.at, (((0, 0), '.'), ((1, 0), '.'), ((2, 0), '.')), ('B',))
+        east, west = Choice('move', (2, 0)), Choice('move', (0, 0))
+        prior = motor.Skill('A', (east,), last_tick=3)
+        startle = experience.Flinch('A', 4, east.target, 1)
+        for path in (None, (east,)):
+            r = motor.dispatch(b, Mind(), v, prior, path, False, startle)
+            self.assertEqual((r.order, r.reason), (Choice('wait'), 'conditioned pause'))
+        self.assertEqual(motor.dispatch(b, Mind(), v, prior, (west,), False, startle).order, west)
+        self.assertEqual(motor.dispatch(b, Mind(), v, prior, None, False).order, east)
+        with self.assertRaises(ValueError):
+            motor.dispatch(b, Mind(), v, prior, None, False, experience.Flinch('B', 4, east.target, 1))
+
+    def test_even_an_offer_cannot_be_inherited_or_bundled(self):
+        from frame import Body, Mind, View, Choice
+        import motor
+        b = Body('A', (0, 0), 0, 0, ('fruit',))
+        view = View(2, b.at, ((b.at, '.'),), ('B',))
+        offer = Choice('offer', peer='B')
+        old = motor.Skill('A', (offer,), last_tick=1)
+        for grant in (None, (offer, Choice('give', peer='B'))):
+            self.assertEqual(motor.dispatch(b, Mind(), view, old, grant, False).order.verb, 'wait')
+        self.assertEqual(motor.dispatch(b, Mind(), view, old, (offer,), False).order, offer)
+
     def test_motor_exports_contract(self):
         self.assertIsNotNone(importlib.util.find_spec('motor'))
 

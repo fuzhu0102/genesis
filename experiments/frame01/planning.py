@@ -12,7 +12,7 @@
 争抢或他人意向。限深和剪枝会漏解。社交只提议当拍，后续仍需本人重审。
 Mind、View、lessons 不带归属字段，必须由调用方保证同源。
 """
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from frame import Body, Choice, Mind, Point, Tile, View, distance
 
 
@@ -53,6 +53,44 @@ class Thought:
     veto: tuple[str, ...]
     reason: str
     rejected: Path = ()
+    topic: str = field(kw_only=True)
+
+    def amend(self, draft, question):
+        """主动改写同一动作程序。没有新的指示，就不作改写。"""
+        from control import Program, SOCIAL
+        if ((self.owner, self.tick) != (draft.owner, draft.tick) or self.topic != question.goal
+                or draft.source not in ('idle', 'ongoing', 'habit')
+                or self.work and (self.plan or (self.work.owner, self.work.tick, self.work.goal)
+                                  != (self.owner, self.tick, question.goal))):
+            raise ValueError('stale or conflicting instruction')
+
+        def key(c):
+            return c.verb, c.target, c.peer
+
+        denied = {key(c) for c in self.rejected + question.objections}
+        if 'wait' in self.veto or key(Choice('wait')) in denied:
+            raise ValueError('cannot remove abstention')
+        path = self.plan or draft.grant
+        for i, c in enumerate(path):
+            if c.verb in self.veto or key(c) in denied:
+                path = path[:i]
+                break
+            if c.verb in SOCIAL or c.peer:
+                selected = question.exchange
+                if (i == 0 and self.plan and question.goal == 'social' and selected and c.peer
+                        and c.verb in SOCIAL and key(c) == key(selected)):
+                    path = path[:1]
+                else:
+                    path = path[:i]
+                break
+        correction = None
+        if draft.source == 'habit' and (not path or key(path[0]) != key(draft.grant[0])):
+            correction = draft.grant[0].target
+        if not path and (denied or self.plan or draft.grant):
+            return Program(self.owner, self.tick, 'decline', (), '', correction)
+        if self.plan:
+            return Program(self.owner, self.tick, 'thought', path, question.goal, correction)
+        return draft if path == draft.grant else replace(draft, grant=path)
 
 
 @dataclass(frozen=True)
@@ -265,21 +303,21 @@ def deliberate(b: Body, m: Mind, v: View, goal: str, prior: Work | None,
         why = '仅本拍提议，结果未知' if plan else '不提出交换'
         if rejected:
             why = f'与 {rejected[0].peer} 的同类行动落空较多，本拍反对'
-        return Thought(b.key, v.tick, None, plan, veto, note + why, rejected)
+        return Thought(b.key, v.tick, None, plan, veto, note + why, rejected, topic=goal)
     if not _possible(w):
-        return Thought(b.key, v.tick, None, (), veto, note + '缺少可行前提')
+        return Thought(b.key, v.tick, None, (), veto, note + '缺少可行前提', topic=goal)
     queue, expanded = _resume(w, prior, m.past)
     stop = len(expanded) + SLICE
     while queue:
         queue = tuple(sorted(queue, key=lambda pair: _rank(w, *pair, lessons)))
         path, s = queue[0]
         if _done(w, path):
-            return Thought(b.key, v.tick, None, path, veto, note + '按步数与同地受阻代价选路')
+            return Thought(b.key, v.tick, None, path, veto, note + '按步数与同地受阻代价选路', topic=goal)
         if len(expanded) >= LIMIT:
             break
         if len(expanded) == stop:
             work = replace(w, frontier=tuple(p for p, _ in queue), expanded=expanded)
-            return Thought(b.key, v.tick, work, (), veto, note + '未决')
+            return Thought(b.key, v.tick, work, (), veto, note + '未决', topic=goal)
         queue = queue[1:]
         expanded += (path,)
         if len(path) < DEPTH:
@@ -288,4 +326,4 @@ def deliberate(b: Body, m: Mind, v: View, goal: str, prior: Work | None,
                     child = path + (action,)
                     if action.verb not in w.veto and child not in expanded and (child, after) not in queue:
                         queue += ((child, after),)
-    return Thought(b.key, v.tick, None, (), veto, note + '搜索范围内未找到可行办法')
+    return Thought(b.key, v.tick, None, (), veto, note + '搜索范围内未找到可行办法', topic=goal)

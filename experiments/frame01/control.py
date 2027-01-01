@@ -1,74 +1,47 @@
-"""One person's control arbitration. No clock, world, network, body writes or rewards."""
+"""本人共用的动作程序。没有全局目标、冲动分数或运动系统的提议入口。"""
 from dataclasses import dataclass
-from frame import Choice
-from agenda import Question
+from frame import Choice, Point, distance
+
+
+SOCIAL = ('offer', 'give', 'take')
 
 
 @dataclass(frozen=True)
-class Ballot:
-    owner: str
-    tick: int
-    goal: str
-    impulse: Choice
-    plan: tuple[Choice, ...]
-    veto: tuple[str, ...]
-    pending: bool
-    considered: str = ''
-    opposition: tuple[str, ...] = ()
-    review: Question | None = None
-    rejected: tuple[Choice, ...] = ()
-
-
-@dataclass(frozen=True)
-class Authority:
+class Program:
     owner: str
     tick: int
     source: str
-    grant: tuple[Choice, ...] | None
-    stop: bool
-    reason: str
+    grant: tuple[Choice, ...]
+    aim: str  # Only the purpose of an actual instruction, never the current topic.
+    interrupted: Point | None = None  # Absolute target of an inhibited automatic step.
+
+    @property
+    def stop(self):
+        return self.source == 'decline'
 
 
-def resolve(owner, tick, veto, commitment, remaining, vote):
-    if (vote.owner, vote.tick) != (owner, tick) or (vote.pending and vote.plan):
-        raise ValueError('foreign, stale or unfinished proposal')
-    focus = vote.review.goal if vote.review else vote.goal
-    outdated = bool(vote.considered and vote.considered != focus)
-    forbidden = set(veto).union(vote.veto, () if outdated else vote.opposition)
-    objections = vote.review.objections if vote.review else ()
-    if not outdated:
-        objections += vote.rejected
-    denied = {(c.verb, c.target, c.peer) for c in objections}
+def prepare(owner, tick, at, prior, last, routine):
+    """Keep a committed sequence in place. Practice can mobilize a free effector.
 
-    def barred(c):
-        return c.verb in forbidden or (c.verb, c.target, c.peer) in denied
-
-    if barred(Choice('wait')):
-        raise ValueError('cannot remove abstention')
-    # Grant a prefix only. Consent to a future exchange is not consent now.
-    prefix = []
-    exchanges = ('give', 'take', 'offer')
-    for action in (() if outdated else vote.plan):
-        if barred(action) or (prefix and action.verb in exchanges):
-            break
-        if action.verb in exchanges:
-            selected = vote.review.exchange if vote.review else vote.impulse
-            if focus != 'social' or not selected:
-                break
-            if ((vote.review or selected.verb in exchanges) and
-                    (action.verb, action.target, action.peer) != (selected.verb, selected.target, selected.peer)):
-                break
-        prefix.append(action)
-        if action.verb in exchanges:
-            break
-    if prefix and tuple(prefix) != remaining:
-        return Authority(owner, tick, 'thought', tuple(prefix), False, 'current reconsideration')
-    if (remaining and commitment == focus and not barred(remaining[0])
-            and remaining[0].verb not in exchanges):
-        return Authority(owner, tick, 'skill', None, False, 'continue unchanged intention')
-    if prefix:
-        return Authority(owner, tick, 'thought', tuple(prefix), False, 'explicit reauthorization')
-    if not barred(vote.impulse):
-        reason = 'superseded earlier goal' if outdated else 'available now'
-        return Authority(owner, tick, 'impulse', (vote.impulse,), False, reason)
-    return Authority(owner, tick, 'decline', (), True, 'withdraw and inhibit')
+    The motor queue is not an input: advance the person's own instruction
+    only on evidence that the preceding action occurred.
+    """
+    if prior is not None:
+        if (not last or (prior.owner, prior.tick, last.tick) != (owner, tick - 1, tick - 1)
+                or any(c.verb in SOCIAL or c.peer for c in prior.grant[1:])):
+            raise ValueError('invalid previous instruction')
+        if len(prior.grant) > 1 and last.outcome not in ('blocked', 'still'):
+            first = prior.grant[0]
+            if (prior.source not in ('thought', 'ongoing') or not prior.aim or first.verb in SOCIAL
+                    or first.verb != last.verb or first.peer or prior.aim != last.goal
+                    or (first.target is not None and first.target != last.at)):
+                raise ValueError('unconfirmed instruction')
+            return Program(owner, tick, 'ongoing', prior.grant[1:], prior.aim)
+    if routine is None:
+        return Program(owner, tick, 'idle', (), '')
+    c = routine.step
+    i, j = routine.evidence
+    if ((routine.owner, routine.tick) != (owner, tick) or not 0 <= i < j < tick
+            or c.verb != 'move' or c.peer or c.target is None or distance(c.target, at) != 1):
+        raise ValueError('not a local practiced movement')
+    return Program(owner, tick, 'habit', (c,), '')

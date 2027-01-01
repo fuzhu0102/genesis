@@ -40,7 +40,7 @@ def check_memory(tick, prior, next_mind, effect, damaged):
 
 
 def check_delta(scene, following, before, after, orders, effects, rules):
-    check(rules in ('frame01-v1', 'cognition-02'))
+    check(rules in ('frame01-v1', 'cognition-03'))
     tick = scene.tick
     changes = {}
     claimed = set()

@@ -1,8 +1,8 @@
 """One immutable cognitive boundary per person. No step or recovery API."""
 from dataclasses import dataclass
-from control import Authority
+from control import Program
 from experience import Archive, Impulse
-from frame import Person, View
+from frame import Choice, Person, View
 from motor import Motion, Skill
 from planning import Thought, Work
 from agenda import Question, Resistance
@@ -15,10 +15,11 @@ class Record:
     considered: str
     cues: tuple[str, ...]
     thought: Thought
-    permission: Authority
+    permission: Program
     motion: Motion
     expected: str
     review: Question
+    prepared: Program
 
 
 @dataclass(frozen=True)
@@ -45,10 +46,10 @@ def prior_for(p: Person, tick: int) -> Thread:
             raise ValueError('nonempty origin')
         return t
     r = t.record
-    if (not r or r.view.tick != tick - 1 or not t.archive.episodes
+    if (not r or r.view.tick != tick - 1 or r.thought.topic != r.considered or not t.archive.episodes
             or t.archive.episodes[-1].tick != tick - 1
             or any((x.owner, x.tick) != (key, tick - 1)
-                   for x in (r.impulse, r.thought, r.permission, r.motion))
+                   for x in (r.impulse, r.thought, r.prepared, r.permission, r.motion))
             or (r.thought.work and (r.thought.work.owner, r.thought.work.tick,
                                     r.thought.work.goal) != (key, tick - 1, r.considered))):
         raise ValueError('foreign or stale cognitive record')
@@ -84,7 +85,7 @@ def check_record(scene, p, following, effect):
     if selected:
         check(r.considered == 'social' and selected in urge.exchanges and selected.peer in v.near)
     check(all(c == selected for c in idea.rejected))
-    banned = set(p.mind.veto).union(urge.veto, idea.veto)
+    banned = set(p.mind.veto).union(idea.veto)
     denied = {(c.verb, c.target, c.peer) for c in r.review.objections + idea.rejected}
     inquiry = r.review.inquiry
     if inquiry:
@@ -94,26 +95,58 @@ def check_record(scene, p, following, effect):
         check(any(s.barrier for s in records) and inquiry.evidence == tuple(s.tick for s in records))
     if r.review.objections:
         check(inquiry and inquiry.axes and r.review.objections == (inquiry.attempted,))
-    check(permit.stop == (permit.source == 'decline'))
-    if permit.source == 'skill':
-        check(permit.grant is None and old.record and old.record.considered == r.considered)
-        path = old.skill.remaining
-        check(path and path[0].verb not in ('take', 'give', 'offer'))
-    elif permit.source == 'thought':
-        path = permit.grant
-        check(current and path and path == idea.plan[:len(path)])
-        check(not any(c.verb in ('take', 'give', 'offer') for c in path[1:]))
-        if path[0].peer:
-            check(len(path) == 1 and selected and (path[0].verb, path[0].peer) == (selected.verb, selected.peer))
-    elif permit.source == 'impulse':
-        path = permit.grant
-        check(path == (urge.proposal,))
+    draft, routine, path = r.prepared, urge.routine, permit.grant
+    brake = urge.flinch
+    if brake:
+        check((brake.owner, brake.tick) == (b.key, tick) and distance(b.at, brake.at) == 1)
+        sample = next((e for e in reversed(old.archive.episodes)
+                       if e.verb == 'move' and e.at == brake.at), None)
+        check(sample and sample.tick == brake.evidence and sample.expected == 'moved'
+              and sample.outcome == 'blocked' and sample.relief < 0 and sample.context
+              and sample.context[0] == bool(v.near) and (brake.at, sample.tile) in v.tiles
+              and brake.at not in v.occupied)
+        check(not any(t.tick > sample.tick and t.barrier == 'conditioned pause'
+                      and t.attempted.target == brake.at for t in old.archive.attempts))
+    held = bool(brake and path and path[0].verb == 'move' and path[0].target == brake.at and b.tired < 10)
+    check((act.reason == 'conditioned pause') == held)
+    if routine:
+        moves = [e for e in old.archive.episodes if e.verb == 'move']
+        check(len(moves) >= 2 and (routine.owner, routine.tick) == (b.key, tick))
+        prev, last = moves[-2:]
+        d = last.stride
+        check(d and d == prev.stride and last.at == b.at and prev.tile == last.tile
+              and prev.outcome == last.outcome == 'moved' and routine.evidence == (prev.tick, last.tick))
+        dest = (b.at[0] + d[0], b.at[1] + d[1])
+        check(routine.step == Choice('move', dest) and distance(dest, b.at) == 1
+              and (dest, last.tile) in v.tiles and dest not in v.occupied and 'move' not in p.mind.veto)
+        check(not any(e.tick > prev.tick and e.interrupted == d for e in old.archive.episodes))
+        check(not any(t.tick > prev.tick and t.barrier and t.attempted.verb == 'move' for t in old.archive.attempts))
+    if old.skill.remaining:
+        check(old.record and old.record.permission.grant[1:] == old.skill.remaining)
+        check(draft == Program(b.key, tick, 'ongoing', old.skill.remaining, old.record.permission.aim))
+    elif routine:
+        check(draft == Program(b.key, tick, 'habit', (routine.step,), ''))
     else:
-        check(permit.source == 'decline' and permit.grant == ())
-        path = ()
+        check(draft == Program(b.key, tick, 'idle', (), ''))
+    if permit.source == 'thought':
+        check(path and path == idea.plan[:len(path)] and permit.aim == r.considered)
+    elif permit.stop:
+        check(not path and not permit.aim and (denied or idea.plan or draft.grant))
+    else:
+        check(not idea.plan and permit.source == draft.source and permit.aim == draft.aim)
+        check(path == draft.grant[:len(path)] and (path or not draft.grant and not denied))
+    for i, c in enumerate(path):
+        check(c.verb not in banned and (c.verb, c.target, c.peer) not in denied)
+        if c.peer or c.verb in ('take', 'give', 'offer'):
+            check(i == 0 and len(path) == 1 and permit.source == 'thought' and selected
+                  and (c.verb, c.target, c.peer) == (selected.verb, selected.target, selected.peer))
+    interrupted = None
+    if draft.source == 'habit' and (not path or path[0].verb != 'move' or path[0].target != routine.step.target):
+        interrupted = routine.step.target
+    check(permit.interrupted == interrupted)
     check(act.order == order and order.verb not in banned)
-    if path:
-        check(path[0].verb not in banned and (path[0].verb, path[0].target, path[0].peer) not in denied)
+    if not path:
+        check(act.reason == ('stopped' if permit.stop else 'idle'))
     if act.reason == 'approved':
         check(path and path[0] == order and act.skill == Skill(b.key, path, order, tick, tick))
         suffix = () if effect.outcome == 'blocked' else path[1:]
@@ -137,9 +170,10 @@ def check_record(scene, p, following, effect):
     gain += min(a.hunger, 7 * a.bag.count('fruit')) - min(a.hunger, 7 * b.bag.count('fruit'))
     context = (bool(v.near), bool(b.tired), bool(b.hunger), bool(b.thirst))
     delta = (b.hunger - a.hunger, b.thirst - a.thirst, b.tired - a.tired, a.health - b.health)
-    aim = urge.goal if permit.source == 'impulse' else r.considered
+    stride = (a.at[0] - b.at[0], a.at[1] - b.at[1]) if effect.outcome == 'moved' else None
+    correction = (interrupted[0] - b.at[0], interrupted[1] - b.at[1]) if interrupted else None
     event = Episode(tick, order.verb, target, dict(v.tiles)[target], effect.outcome, gain, r.expected, order.peer,
-                    context, aim if act.reason == 'approved' else '', delta)
+                    context, permit.aim if act.reason == 'approved' else '', delta, stride, correction)
     check(new.archive.episodes == (*old.archive.episodes[-3:], event))
     pool = {(g.verb, g.tile, g.peer): g for g in old.archive.gists}
     for expired in old.archive.episodes[:-3]:

@@ -2,7 +2,7 @@
 
 保护许可仅为停止已获准动作并输出 wait；不自动选择休息、移动或交换。
 疲劳 >=10 拦截耗力动作是未经验证的工程假设；阻止进入 ! 也不能保证安全，
-包括已站在危险格时。give/take 必须作为本拍唯一新授权，take 还需 inbox。
+包括已站在危险格时。offer/give/take 必须作为本拍唯一新授权，take 还需 inbox。
 wait 因空闲、停止、保护或等待回执而产生时不绑定技能回执；显式授权的 wait
 则绑定。待决未收到时只输出不绑定的 wait，stop 撤销后续但保留在途回执。
 调用方必须原子保存最新版 Skill，避免并发/旧快照重放；这里无法鉴别伪造的
@@ -45,8 +45,8 @@ def _check(b: Body, m: Mind, v: View, c: Choice,
     if c.verb in social:
         if c.target is not None or not c.peer or c.peer == b.key or c.peer not in v.near:
             return 'peer unavailable'
-        if c.verb in ('give', 'take') and (grant is None or len(grant) != 1):
-            return 'transfer needs current approval'
+        if grant is None or len(grant) != 1:
+            return 'exchange needs current approval'
         if c.verb in ('give', 'offer') and 'fruit' not in b.bag:
             return 'no fruit'
         if c.verb == 'take' and c.peer not in m.inbox:
@@ -77,9 +77,11 @@ def _check(b: Body, m: Mind, v: View, c: Choice,
 
 
 def dispatch(b: Body, m: Mind, v: View, prior: Skill,
-             grant: tuple[Choice, ...] | None, stop: bool) -> Motion:
+             grant: tuple[Choice, ...] | None, stop: bool, flinch=None) -> Motion:
     if prior.owner != b.key or b.at != v.at or v.tick <= prior.last_tick:
         raise ValueError('owner, view or tick mismatch')
+    if flinch and ((flinch.owner, flinch.tick) != (b.key, v.tick) or not 0 <= flinch.evidence < v.tick):
+        raise ValueError('foreign or stale inhibition')
     if stop:
         if prior.pending is not None:
             state = replace(prior, remaining=(prior.pending,), last_tick=v.tick, cancelled=True)
@@ -92,6 +94,8 @@ def dispatch(b: Body, m: Mind, v: View, prior: Skill,
         return Motion(b.key, v.tick, Choice('wait'), Skill(b.key, last_tick=v.tick), 'idle')
     order = remaining[0]
     reason = _check(b, m, v, order, grant)
+    if not reason and flinch and order.verb == 'move' and order.target == flinch.at:
+        reason = 'conditioned pause'
     if reason:
         return Motion(b.key, v.tick, Choice('wait'), Skill(b.key, last_tick=v.tick), reason)
     return Motion(b.key, v.tick, order,

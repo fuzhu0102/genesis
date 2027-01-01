@@ -47,7 +47,9 @@ def observe(snapshot: str, events: str) -> dict:
             raise ValueError('mismatched motion')
         resistance = thread['resistance']
         result[key] = dict(active=True, tick=tick, alive_after=bool(p['body']['health']),
-                           impulse=record['impulse']['proposal'], review=review, plan=thought['plan'],
+                           impulse=record['impulse']['proposal'], routine=record['impulse']['routine'],
+                           flinch=record['impulse']['flinch'], prepared=record['prepared'],
+                           review=review, plan=thought['plan'],
                            rejected=thought['rejected'], veto=thought['veto'], permission=record['permission'],
                            attempted=resistance['attempted'] if resistance else None,
                            action=e['order'], reason=motion['reason'], expected=record['expected'],
@@ -104,12 +106,12 @@ def encode(scene: Scene) -> str:
 
 class Journal:
     """Exclusive new ledger. A failed write aborts the caller; never select another save."""
-    rules = 'cognition-02'
+    rules = 'cognition-03'
 
     def __init__(self, path: Path, initial: Scene):
         if initial.tick != 0:
             raise ValueError('expected origin')
-        if self.rules == 'cognition-02' and any(p.thread is not None or p.mind.past or p.mind.inbox
+        if self.rules == 'cognition-03' and any(p.thread is not None or p.mind.past or p.mind.inbox
                                                 for p in initial.people):
             raise ValueError('origin cannot import a history')
         path.touch(exist_ok=False)
