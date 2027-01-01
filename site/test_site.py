@@ -1,23 +1,45 @@
 import json
 from html.parser import HTMLParser
 import unittest
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import build
 
 
-class Links(HTMLParser):
+class PageFacts(HTMLParser):
+    """Collect rendered elements and their surrounding sections."""
+
+    VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input",
+            "link", "meta", "param", "source", "track", "wbr"}
+
     def __init__(self):
         super().__init__()
-        self.ids = []
-        self.urls = []
+        self.stack = []
+        self.elements = []
+        self.text = []
 
     def handle_starttag(self, tag, attrs):
-        data = dict(attrs)
-        if "id" in data:
-            self.ids.append(data["id"])
-        if tag in ("a", "use"):
-            self.urls.append(data["href"])
+        item = {"tag": tag, "attrs": dict(attrs), "parents": tuple(self.stack)}
+        self.elements.append(item)
+        if tag not in self.VOID:
+            self.stack.append((tag, item["attrs"]))
+
+    def handle_startendtag(self, tag, attrs):
+        self.elements.append({"tag": tag, "attrs": dict(attrs), "parents": tuple(self.stack)})
+
+    def handle_endtag(self, tag):
+        for i in range(len(self.stack) - 1, -1, -1):
+            if self.stack[i][0] == tag:
+                del self.stack[i:]
+                break
+
+    def handle_data(self, text):
+        self.text.append((tuple(self.stack), text))
+
+    @staticmethod
+    def within(parents, tag, **attrs):
+        return any(t == tag and all(a.get(k) == v for k, v in attrs.items())
+                   for t, a in parents)
 
 
 class SiteTests(unittest.TestCase):
@@ -30,23 +52,80 @@ class SiteTests(unittest.TestCase):
     def validate(self):
         return build.validated(self.data, self.topics, self.readme, self.results)
 
+    def page_facts(self):
+        page = PageFacts()
+        page.feed(build.render())
+        return page
+
+    def test_overview_distinguishes_stage_from_baseline(self):
+        page = self.page_facts()
+        visible = " ".join(text for parents, text in page.text
+                           if PageFacts.within(parents, "section", **{"class": "hero"})
+                           or PageFacts.within(parents, "section", **{"class": "now"}))
+        for field in ("stage", "architecture", "world", "experiment"):
+            self.assertIn(self.data["current"][field], visible)
+        self.assertNotIn("5,283", visible)
+        self.assertNotRegex(visible, r"\d+\s*%")
+        early = [e for e in page.elements if
+                 PageFacts.within(e["parents"], "section", **{"class": "now"})]
+        self.assertFalse(any(e["tag"] == "progress" or e["attrs"].get("role") == "progressbar"
+                             for e in early))
+
+    def test_direction_links_lead_to_existing_topic_groups(self):
+        page = self.page_facts()
+        links = [e for e in page.elements if e["tag"] == "a"
+                 and "data-area" in e["attrs"]]
+        self.assertEqual(len(links), len(self.data["groups"]))
+        self.assertEqual({e["attrs"]["data-area"] for e in links},
+                         {g["id"] for g in self.data["groups"]})
+        ids = {e["attrs"].get("id") for e in page.elements}
+        for link in links:
+            area = link["attrs"]["data-area"]
+            self.assertEqual(link["attrs"]["href"], "#area-" + area)
+            self.assertIn("area-" + area, ids)
+            self.assertTrue(any(e["tag"] == "use" and e["attrs"].get("href") == "#dir-" + area
+                                and PageFacts.within(e["parents"], "a", **{"data-area": area})
+                                for e in page.elements))
+            self.assertTrue(any(t["id"].startswith(area) and t["id"] in ids
+                                for t in self.topics))
+
+    def test_participation_links_contain_multiline_public_prompts(self):
+        page = self.page_facts()
+        links = [urlparse(e["attrs"].get("href", "")) for e in page.elements
+                 if e["tag"] == "a" and PageFacts.within(e["parents"], "section", id="join")]
+        drafts = [parse_qs(url.query) for url in links if url.path.endswith("/issues/new")]
+        self.assertGreaterEqual(len(drafts), 3)
+        for draft in drafts:
+            self.assertTrue(draft.get("title", [""])[0].strip())
+            body = draft.get("body", [""])[0]
+            self.assertIn("\n", body)
+            self.assertNotIn(r"\n", body)
+            self.assertNotRegex(body, r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}")
+
+    def test_existing_navigation_and_topic_anchors_remain(self):
+        page = self.page_facts()
+        ids = {e["attrs"].get("id") for e in page.elements}
+        self.assertTrue({"top", "map", "connections", "focus", "join", "checks",
+                         "timeline", "activity", "agents", "directory"} <= ids)
+        self.assertTrue({t["id"] for t in self.topics} <= ids)
+        self.assertTrue({c["id"] for c in self.data["experiments"]} <= ids)
+
     def test_references(self):
-        parser = Links()
-        parser.feed(build.render())
-        self.assertEqual(len(set(parser.ids)), len(parser.ids))
-        for url in parser.urls:
+        page = self.page_facts()
+        ids = [e["attrs"]["id"] for e in page.elements if "id" in e["attrs"]]
+        self.assertEqual(len(set(ids)), len(ids))
+        for e in page.elements:
+            if e["tag"] not in ("a", "use"):
+                continue
+            url = e["attrs"]["href"]
             if url == 'status.json':
                 continue
             if url.startswith("#"):
-                self.assertIn(url[1:], parser.ids)
+                self.assertIn(url[1:], ids)
             else:
                 dest = urlparse(url)
                 self.assertEqual((dest.scheme, dest.hostname), ("https", "github.com"))
                 self.assertTrue(dest.path.startswith("/fuzhu0102/genesis"))
-        for topic in self.topics:
-            self.assertIn(topic["id"], parser.ids)
-        for c in self.data["experiments"]:
-            self.assertIn(c["id"], parser.ids)
 
     def test_portable(self):
         html = build.render(True)
