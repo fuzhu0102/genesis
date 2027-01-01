@@ -14,8 +14,10 @@ BASE = 'https://github.com/fuzhu0102/genesis/blob/' + 'a' * 40 + '/'
 class CognitionBoard(unittest.TestCase):
     def test_procedural_evidence_is_not_a_reconstructed_journey(self):
         html = dashboard.render(self.board, ROOT, BASE)
-        for phrase in ('忘了哪天走过', '地形和方向', '强度相同', '主动改向会削弱'):
+        for phrase in ('步法不引用日期', '尝试表', '地形和方向', '强度相同', '主动改向会削弱',
+                       '未续授权', '受阻依据', '否决来源'):
             self.assertTrue(phrase in html, phrase)
+        self.assertNotIn('忘了哪天走过', html)
         self.assertNotIn('没有跨越近事遗忘的保存机制', html)
 
     def test_open_capability_gaps_cannot_be_hidden_by_static_checks(self):

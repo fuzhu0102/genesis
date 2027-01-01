@@ -15,6 +15,25 @@ from effects import Effect
 
 
 class ThreadTests(unittest.TestCase):
+    def test_a_veto_needs_its_source_even_when_a_saved_tree_agrees(self):
+        from continuity import _check_veto
+        at, step = (0, 0), Choice('move', (1, 0))
+        t = Trace(2, at, 'move', 'blocked')
+        m = Mind(veto=('eat',), past=(t, replace(t, tick=3)))
+        veto = ('eat', 'move')
+        tree = Work('K', 4, 'food', at, ((Choice('pick', (1, 0)),),), ((),), veto=veto)
+        thought = Thought('K', 4, tree, (), veto, '', topic='food')
+        _check_veto(m, thought)
+        _check_veto(m, replace(thought, topic='shelter', work=None, veto=('eat',)))
+        for bad in (replace(tree, veto=()), replace(tree, frontier=((step,),)),
+                    replace(tree, expanded=((), (step,)))):
+            with self.assertRaises(ValueError):
+                _check_veto(m, replace(thought, work=bad))
+        for past in ((t,), (replace(t, tick=1), replace(t, tick=3)),
+                     (t, replace(t, tick=3, at=(1, 0))), (t, replace(t, tick=3, action='give'))):
+            with self.assertRaises(ValueError):
+                _check_veto(replace(m, past=past), thought)
+
     def test_forgotten_steps_support_a_tendency_but_not_invented_dates_or_strength(self):
         from agenda import Question
         from continuity import Record, Thread, check_record
@@ -52,6 +71,20 @@ class ThreadTests(unittest.TestCase):
             check_record(scene, p, Person(a, mind, thread), Effect(a, 'moved', 9, step))
         good = Routine(k, 9, step, (), cue)
         inspect(good)
+        # A consistent account of stopping and losing practice still needs
+        # a real objection. Changing the tree as well must not manufacture one.
+        hold = Program(k, 9, 'decline', (), '', dest)
+        brake = Motion(k, 9, wait, Skill(k, last_tick=9), 'stopped')
+        stopped = Episode(9, 'wait', at, '.', 'still', 0, 'still', context=context, interrupted=(1, 0))
+        weak = Archive(k, quiet[1:]+(stopped,), (group,), (), (replace(cue, strength=1),))
+        still = Mind(past=trace[1:]+(Trace(9, at, 'wait', 'still', expected='still'),))
+        for banned in ((), ('move',)):
+            tree = Work(k, 9, 'explore', at, ((step,),), ((),), tiles, veto=banned)
+            fake = Thought(k, 9, tree, (), ('move',), 'pending', topic='explore')
+            log = replace(record(9, good, step), thought=fake, motion=brake, permission=hold, expected='still')
+            following = Person(b, still, Thread(weak, Skill(k, last_tick=9), log, (tree,)))
+            with self.subTest(tree=banned), self.assertRaises(ValueError):
+                check_record(scene, p, following, Effect(b, 'still', 9, wait))
         for bad in (replace(good, evidence=(0, 1)), replace(good, practice=None),
                     replace(good, practice=replace(cue, strength=3)), replace(good, owner='B')):
             with self.assertRaises(ValueError):
@@ -124,7 +157,7 @@ class ThreadTests(unittest.TestCase):
             return Record(view, impulse, topic, (), thought, permit, motion, outcome,
                           Question(topic, (), '', proposal), draft)
 
-        def inspect(claim, heard):
+        def inspect(claim, heard, blocked=False, predicted=False):
             before, after, receipts = {}, {}, {}
             for k, x, hunger, supply, result, gain in (('A', 0, 0, fruit, 'gave', -1), ('B', 1, 5, (), 'received', 4)):
                 at, action = (x, 0), orders[k]
@@ -139,15 +172,46 @@ class ThreadTests(unittest.TestCase):
                 prior = Thread(Archive(k, (first,), (), old), Skill(k, last_tick=0), record(k, 0, prev, out))
                 before[k] = Person(body, mind, prior)
                 end = Body(k, at, hunger, 1, () if k == 'A' else fruit)
-                event = Episode(1, action.verb, at, '.', result, gain, result, action.peer, context, 'social', (0, 0, -1, 0))
+                if blocked:
+                    end, result, gain = replace(end, bag=supply), 'blocked', -1
+                forecast = 'blocked' if predicted else action.reason
+                event = Episode(1, action.verb, at, '.', result, gain, forecast, action.peer, context, 'social', (0, 0, -1, 0))
                 attempts = (*old, Attempt(1, action, (hunger, 0, 0, 6), ''))
-                thread = Thread(Archive(k, (first, event), (), attempts), Skill(k, last_tick=1), record(k, 1, action, result))
-                after[k] = Person(end, Mind(past=(*past, Trace(1, at, action.verb, result, action.peer, result))), thread)
+                thread = Thread(Archive(k, (first, event), (), attempts), Skill(k, last_tick=1), record(k, 1, action, forecast))
+                after[k] = Person(end, Mind(past=(*past, Trace(1, at, action.verb, result, action.peer, forecast))), thread)
                 receipts[k] = Effect(end, result, 1, action)
             check_delta(Scene(1, ('..',), tuple(before.values())), Scene(2, ('..',), tuple(after.values())),
                         before, after, orders, receipts, 'cognition-03')
 
+        # Even a valid current proposal is not evidence of a prior refusal.
+        from continuity import check_record
+        b = Body('A', (0, 0), 0, 0, fruit)
+        original = Person(b, Mind())
+        v = record('A', 0, offer, 'offered')
+        stop = Program('A', 0, 'decline', (), '')
+        motion = Motion('A', 0, wait, Skill('A', last_tick=0), 'stopped')
+        event = Episode(0, 'wait', b.at, '.', 'still', 0, 'still', context=(True, False, False, False))
+        forged = replace(v, permission=stop, motion=motion, expected='still',
+                         thought=replace(v.thought, plan=(), rejected=(Choice('offer', peer='B'),)))
+        false = Thread(Archive('A', (event,)), Skill('A', last_tick=0), forged)
+        other = Person(Body('B', (1, 0), 0, 0), Mind())
+        still = Mind(past=(Trace(0, b.at, 'wait', 'still', expected='still'),))
+        with self.assertRaises(ValueError):
+            check_record(Scene(0, ('..',), (original, other)), original, Person(b, still, false),
+                         Effect(b, 'still', 0, wait))
+        # A hypothetical follow-up in thought is not part of today's consent.
+        first = Episode(0, 'offer', b.at, '.', 'offered', 0, 'offered', 'B', (True, False, False, False), 'social')
+        history = Archive('A', (first,), (), (Attempt(0, offer, (0, 0, 0, 6), ''),))
+        plan = replace(v.thought, plan=(offer, orders['A']))
+        written = replace(v, thought=plan)
+        log = Thread(history, Skill('A', last_tick=0), written)
+        speaker = Person(b, Mind(past=(Trace(0, b.at, 'offer', 'offered', 'B', 'offered'),)), log)
+        check_record(Scene(0, ('..',), (original, other)), original, speaker, Effect(b, 'offered', 0, offer))
         inspect(offer, ('A',))
+        with self.assertRaises(ValueError):
+            inspect(offer, ('A',), blocked=True)
+        with self.assertRaises(ValueError):
+            inspect(offer, ('A',), predicted=True)
         for sent, heard in ((wait, ()), (wait, ('A',)), (offer, ()), (offer, ('C',))):
             with self.subTest(sent=sent, heard=heard), self.assertRaises(ValueError):
                 inspect(sent, heard)
@@ -189,6 +253,10 @@ class ThreadTests(unittest.TestCase):
         after = Person(b, Mind(past=(Trace(0, at, 'wait', 'still', expected='still'),)), t)
         with self.assertRaises(ValueError):
             check_record(Scene(0, ('.',), (p,)), p, after, Effect(b, 'still', 0, wait))
+        fabricated = replace(forgery, thought=replace(idea, veto=('eat',)))
+        with self.assertRaises(ValueError):
+            check_record(Scene(0, ('.',), (p,)), p, replace(after, thread=replace(t, record=fabricated)),
+                         Effect(b, 'still', 0, wait))
         for tired, reason in ((9, 'fatigue protection'), (10, 'no fruit'), (10, 'idle'), (10, 'stopped'),
                               (9, 'no fruit'), (9, 'invented')):
             with self.subTest(tired=tired, reason=reason), self.assertRaises(ValueError):

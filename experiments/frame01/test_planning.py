@@ -218,7 +218,17 @@ class Planning(unittest.TestCase):
         self.assertIn('give', t.veto)
         t = deliberate(b, Mind(past=(offer,)), v, 'food', None, ())
         self.assertEqual(t.plan, (EAT,))
-        self.assertIn('give', t.veto)
+        self.assertNotIn('give', t.veto)
+        self.assertIn('未续授权', t.reason)
+        self.assertNotIn('撤回', t.reason)
+        lost = deliberate(b, Mind(past=(offer,)), replace(v, near=()), 'social', None, ())
+        self.assertFalse(lost.plan or lost.rejected or lost.veto)
+        self.assertIn('不在视野', lost.reason)
+        self.assertNotIn('撤回', lost.reason)
+        other = deliberate(b, Mind(past=(offer,)), replace(v, near=('Z', 'D')), 'social', None, (),
+                           Choice('offer', peer='D'))
+        self.assertIn('未续授权', other.reason)
+        self.assertFalse(other.veto or other.rejected)
 
     def test_acceptance_only_visible_inbox_now_never_as_a_future_step(self):
         from planning import deliberate

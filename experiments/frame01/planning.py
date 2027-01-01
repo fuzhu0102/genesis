@@ -256,9 +256,13 @@ def _reflect(b, m, v, goal):
                     veto += (last.action,)
         if last.action == 'offer' and last.outcome == 'offered':
             offered = last.peer
-    if offered and (goal != 'social' or offered not in v.near or 'fruit' not in b.bag):
-        veto += ('give',)
-        note += '撤回交付意向；'
+    if offered:
+        if offered not in v.near:
+            note += '表态对象不在视野；'
+        elif 'fruit' not in b.bag:
+            note += '已无果子可交付；'
+        elif goal != 'social':
+            note += '上次表态本拍未续授权；'
     return tuple(dict.fromkeys(veto)), note, offered
 
 
@@ -301,6 +305,9 @@ def deliberate(b: Body, m: Mind, v: View, goal: str, prior: Work | None,
              tuple(sorted(v.occupied)), b.bag, veto, tuple(t.at for t in m.past[-4:]))
     if goal == 'social':
         plan, rejected = _social(w, m, v, offered, exchange)
+        if (offered in v.near and 'fruit' in b.bag and not rejected
+                and not any(c.verb == 'give' and c.peer == offered for c in plan)):
+            note += '上次表态本拍未续授权；'
         why = '仅本拍提议，结果未知' if plan else '不提出交换'
         if rejected:
             why = f'与 {rejected[0].peer} 的同类行动落空较多，本拍反对'

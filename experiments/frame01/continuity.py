@@ -135,6 +135,25 @@ def _check_practice_source(archive, view, routine):
     check(matched == [(cue, routine.step)])
 
 
+def _check_veto(mind, idea):
+    """Distinguish a standing veto from a response to two consecutive failures."""
+    from invariants import check
+    expected = list(dict.fromkeys(mind.veto))
+    if len(mind.past) >= 2:
+        prev, last = mind.past[-2:]
+        verb = last.action
+        if ((prev.tick, last.tick) == (idea.tick - 2, idea.tick - 1)
+                and prev.at == last.at and prev.action == verb
+                and prev.outcome == last.outcome == 'blocked'
+                and verb not in ('offer', 'give', 'take', 'wait') and verb not in expected
+                and not (verb == 'move' and idea.topic == 'shelter')):
+            expected.append(verb)
+    check(idea.veto == tuple(expected))
+    if idea.work:
+        check(idea.work.veto == idea.veto)
+        check(all(c.verb not in expected for path in idea.work.frontier + idea.work.expanded for c in path))
+
+
 def check_record(scene, p, following, effect):
     """Check custody and observable deltas. Never run a second decision or settlement."""
     from dataclasses import replace
@@ -153,6 +172,7 @@ def check_record(scene, p, following, effect):
     check(v.tiles == tuple(((x, y), tile) for y, row in enumerate(scene.rows)
                            for x, tile in enumerate(row) if distance(b.at, (x, y)) <= radius))
     check(not (idea.work and idea.plan) and set(r.cues) <= set(urge.lessons))
+    _check_veto(p.mind, idea)
     if idea.work:
         check(idea.work.origin == b.at and idea.work.tiles == tuple(sorted(v.tiles))
               and idea.work.occupied == v.occupied and idea.work.bag == b.bag and idea.work.frontier)
@@ -172,7 +192,14 @@ def check_record(scene, p, following, effect):
             check(selected.peer in p.mind.inbox and 'fruit' not in b.bag)
         else:
             check('fruit' in b.bag and offered == (selected.verb == 'give'))
-    check(all(c == selected for c in idea.rejected))
+        matching = [t.outcome for t in p.mind.past[-4:]
+                    if (t.action, t.peer) == (selected.verb, selected.peer)]
+        opposed = matching.count('blocked') > matching.count(SUCCESS[selected.verb])
+        check(selected.verb not in idea.veto and idea.rejected == ((selected,) if opposed else ()))
+        if opposed:
+            check(not idea.plan)
+    else:
+        check(not idea.rejected)
     banned = set(p.mind.veto).union(idea.veto)
     denied = {(c.verb, c.target, c.peer) for c in r.review.objections + idea.rejected}
     _check_inquiry(b, old, urge, r.review)
@@ -216,7 +243,9 @@ def check_record(scene, p, following, effect):
     intended = idea.plan or draft.grant
     if len(path) < len(intended):
         omitted = intended[len(path)]
-        check(omitted.verb in banned or (omitted.verb, omitted.target, omitted.peer) in denied)
+        # Permission expires at a social boundary, even without a veto.
+        expired = bool(path and (path[0].peer or omitted.peer))
+        check(expired or omitted.verb in banned or (omitted.verb, omitted.target, omitted.peer) in denied)
     if permit.source == 'thought':
         check(path and path == idea.plan[:len(path)] and permit.aim == r.considered)
     elif permit.stop:
@@ -251,8 +280,12 @@ def check_record(scene, p, following, effect):
     check(new.archive.attempts == attempts)
     trace = Trace(tick, a.at, order.verb, effect.outcome, order.peer, r.expected)
     check(following.mind == replace(p.mind, past=(*p.mind.past[-3:], trace), inbox=effect.heard))
-    check(r.expected in (SUCCESS[order.verb], 'blocked'))
     target = order.target or b.at
+    # An invented prediction would turn an ordinary loss into a surprise.
+    comparable = [e for e in reversed(old.archive.episodes)
+                  if (e.verb, e.peer, e.tile) == (order.verb, order.peer, dict(v.tiles)[target])]
+    precedent = next((e for e in comparable if e.at == target), comparable[0] if comparable else None)
+    check(r.expected == (precedent.outcome if precedent else SUCCESS[order.verb]))
     gain = sum(getattr(b, x) - getattr(a, x) for x in ('hunger', 'thirst', 'tired'))
     gain += 8 * (a.health - b.health)
     gain += min(a.hunger, 7 * a.bag.count('fruit')) - min(a.hunger, 7 * b.bag.count('fruit'))
