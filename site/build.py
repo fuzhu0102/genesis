@@ -40,7 +40,8 @@ SOURCES = {
     "experiments/b02/preflight.md": "B02 离线预检",
     "experiments/b02/wave01.md": "B02 首轮：记录相同，结论相反",
     "experiments/b02/checkpoint.md": "B02 接续反例：哪件事还没做完？",
-    "experiments/b02/contact.md": "B02 乙答应交板，手还握着",
+    "experiments/b02/contact.md": "历史记录：偏离主线的物理例",
+    "docs/continuity/subject.md": "主体接续：已有依据与待验证的问题",
 }
 RESULTS = "experiments/final-v1/index.md"
 

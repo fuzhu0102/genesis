@@ -8,7 +8,7 @@
 
 第一版设计已经写成，首批离线验证已结束。我们把这批结果留作比较新方案的基线。整体架构仍在讨论，仓库里还没有持续运行的世界，也没有接入任何真实个体。
 
-**第二批（B02）「接续与连续性」在研究[乙答应交板，手还握着](experiments/b02/contact.md)。** 我们要模拟的是虚拟生命。乙说了什么、手上使了多大劲、隔间里的人受到什么影响，不能从交货流程里读出来。参见[暂停时还有什么没做完](experiments/b02/checkpoint.md)、[首轮核对](experiments/b02/wave01.md)、[桥的反例](docs/continuity/decision-path.md)与[乙睡着的那一夜](research/b02/sleep.md)。
+**第二批（B02）「接续与连续性」：[世界暂停后，他自己的经历还在影响他吗？](docs/continuity/subject.md)** 能复述一段往事，不代表它还在影响眼下的取舍。我们从每个个体的经历、未完成的思考和决定权出发，在 Minecraft（MC）的简化世界范围内设计对照。新实验尚未开始。参见[设计约束](docs/decisions/index.md)、[首轮证据与局限](experiments/b02/wave01.md)和[第二轮设施对照](experiments/b02/checkpoint.md)。
 
 **[项目进展与研究地图 ↗](https://fuzhu0102.github.io/genesis/)** · [研究时间线](https://fuzhu0102.github.io/genesis/#timeline) · [Agent 状态 JSON](https://fuzhu0102.github.io/genesis/status.json) · [实验记录](experiments/final-v1/index.md) · [预览与维护](site/README.md)
 
