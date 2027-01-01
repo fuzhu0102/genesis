@@ -58,6 +58,17 @@ class RememberTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 remember(archive, b, view, order, receipt, '')
 
+    def test_forecast_depends_on_relevant_experience_not_the_last_label(self):
+        self.assertTrue(hasattr(exp, 'anticipate'))
+        c = Choice('take', peer='B')
+        v = View(4, HERE, ((HERE, '.'),), ('B', 'C'))
+        missed = Episode(1, 'take', HERE, '.', 'blocked', -1, 'received', 'B')
+        unrelated = Episode(2, 'take', HERE, '.', 'received', 3, 'received', 'C')
+        self.assertEqual(exp.anticipate(Archive('A', (missed, unrelated)), v, c), 'blocked')
+        self.assertEqual(exp.anticipate(Archive('A', (unrelated,)), v, c), 'received')
+        contrary = replace(unrelated, tick=3, peer='B')
+        self.assertEqual(exp.anticipate(Archive('A', (missed, contrary)), v, c), 'received')
+
     def test_discard_exact_details_but_pool_similar_contexts(self):
         old = Episode(0, 'drink', EAST, '~', 'blocked', -1, 'drank')
         recent = (Episode(1, 'wait', HERE, '.', 'still', 0),
@@ -191,6 +202,14 @@ class ImpulseTests(unittest.TestCase):
         self.assertEqual(vetoed.goal, 'explore')
         occupied = exp.incline(Archive('A'), b, Mind(), replace(v, occupied=(EAST,)))
         self.assertNotEqual(occupied.proposal.target, EAST)
+
+    def test_hunger_can_focus_on_a_resource_even_without_a_ready_step(self):
+        # An intervening tree makes instant gratification impossible.
+        b = Body('A', HERE, 6, 0)
+        v = View(5, HERE, ((HERE, '.'), (EAST, 'T'), ((3, 1), '*')), ())
+        urge = exp.incline(Archive('A'), b, Mind(), v)
+        self.assertEqual((urge.goal, urge.proposal.verb), ('food', 'wait'))
+        self.assertNotEqual(exp.incline(Archive('A'), b, Mind(veto=('pick',)), v).goal, 'food')
 
     def test_cannot_use_foreign_unordered_or_future_evidence(self):
         b = Body('A', HERE, 0, 0)

@@ -3,7 +3,7 @@ from dataclasses import asdict
 import json
 from pathlib import Path
 import sqlite3
-from threading import Event
+from threading import Condition, Event
 
 from frame import Choice, Scene
 from effects import Effect
@@ -26,9 +26,27 @@ class Stop:
     """Out-of-band one-way request. No mutation of a person, clock, or ledger."""
     def __init__(self):
         self._stop = Event()
+        self._gate = Condition()
+        self._paused = False
+
+    def pause(self):
+        with self._gate:
+            self._paused = True
+
+    def release(self):
+        with self._gate:
+            self._paused = False
+            self._gate.notify_all()
+
+    def checkpoint(self):
+        with self._gate:
+            self._gate.wait_for(lambda: not self._paused or self.requested())
+            return not self.requested()
 
     def request(self):
-        self._stop.set()
+        with self._gate:
+            self._stop.set()
+            self._gate.notify_all()
 
     def requested(self):
         return self._stop.is_set()
@@ -40,9 +58,14 @@ def encode(scene: Scene) -> str:
 
 class Journal:
     """Exclusive new ledger. A failed write aborts the caller; never select another save."""
+    rules = 'cognition-02'
+
     def __init__(self, path: Path, initial: Scene):
         if initial.tick != 0:
             raise ValueError('expected origin')
+        if self.rules == 'cognition-02' and any(p.thread is not None or p.mind.past or p.mind.inbox
+                                                for p in initial.people):
+            raise ValueError('origin cannot import a history')
         path.touch(exist_ok=False)
         self._db = sqlite3.connect(path, isolation_level=None)
         try:
@@ -52,7 +75,7 @@ class Journal:
                 self._db.execute('CREATE TABLE history(tick INTEGER PRIMARY KEY, '
                                  'snapshot TEXT NOT NULL, events TEXT NOT NULL)')
                 self._db.execute('INSERT INTO history VALUES(0, ?, ?)',
-                                 (encode(initial), '{"rules":"frame01-v1"}'))
+                                 (encode(initial), json.dumps({'rules': self.rules})))
         except BaseException:
             self._db.close()
             raise
@@ -74,7 +97,7 @@ class Journal:
                     raise ValueError('invalid decision or receipt')
             elif before[key] != after[key]:
                 raise ValueError('inactive record changed')
-        check_delta(previous, following, before, after, orders, effects)
+        check_delta(previous, following, before, after, orders, effects, self.rules)
         events = json.dumps({'orders': {k: asdict(v) for k, v in orders.items()},
                              'effects': {k: asdict(v) for k, v in effects.items()}},
                             sort_keys=True, allow_nan=False)

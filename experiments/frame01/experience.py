@@ -66,6 +66,18 @@ def _tile(v: View, at: Point) -> str:
     raise ValueError('位置不在视野内')
 
 
+def anticipate(a: Archive, v: View, order: Choice) -> str:
+    """Nearest personal precedent; a different peer is not interchangeable."""
+    from invariants import SUCCESS
+    _chronology(tuple(t.tick for t in a.episodes), v.tick)
+    point = order.target or v.at
+    kind = _tile(v, point)
+    cases = [t for t in a.episodes if (t.verb, t.peer, t.tile) == (order.verb, order.peer, kind)]
+    if not cases:
+        return SUCCESS[order.verb]
+    return max(cases, key=lambda t: (t.at == point, t.tick)).outcome
+
+
 def remember(a: Archive, b: Body, v: View, order: Choice, e: Effect, expected: str) -> Archive:
     _check(a, b, v)
     outcomes = {'move': 'moved', 'pick': 'picked', 'cut': 'cut', 'build': 'built',
@@ -211,6 +223,21 @@ def incline(a: Archive, b: Body, m: Mind, v: View) -> Impulse:
         if c.verb not in m.veto and score > best.score:
             goal = aim
             best = Choice(c.verb, c.target, c.peer, f'{aim} 经验{bias:+d}', score)
+    # Visible needs may deserve search even if no immediate step goes there.
+    # Waiting for a route is not authority to act on the distant tile.
+    if not danger:
+        for at, tile in sorted(v.tiles):
+            if distance(b.at, at) != 2:
+                continue
+            if tile == '*' and 'fruit' not in b.bag and not {'pick', 'eat'}.intersection(m.veto):
+                aim, pressure = 'food', b.hunger
+            elif tile == '~' and 'drink' not in m.veto:
+                aim, pressure = 'water', b.thirst
+            else:
+                continue
+            if aim != goal and pressure - 1 > best.score:
+                goal = aim
+                best = Choice('wait', reason=f'寻找通路 {at}', score=pressure - 1)
     attention = f'{goal}:{best.verb}:{best.peer or best.target or b.at}'
     emotion = '期待' if tone > 0 else '戒备' if tone < 0 else '平静'
     if danger:

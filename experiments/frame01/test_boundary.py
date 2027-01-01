@@ -12,6 +12,12 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from frame import Body, Choice, Mind, Person, Scene, Trace
 from effects import Effect
+from boundary import Journal as Ledger
+
+
+class Journal(Ledger):
+    """Only these historical fixtures describe the old impression rules."""
+    rules = 'frame01-v1'
 
 
 def fixture(tick=0):
@@ -42,8 +48,29 @@ class Boundary(unittest.TestCase):
         self.assertTrue(stop.requested())
         self.assertFalse(hasattr(stop, 'resume'))
 
+    def test_pause_keeps_the_same_waiter_and_stop_releases_it(self):
+        from boundary import Stop
+        from threading import Event, Thread
+        self.assertTrue(hasattr(Stop, 'checkpoint'), 'no resumable boundary')
+        for end in (False, True):
+            gate, entered, left = Stop(), Event(), Event()
+            answers = []
+            gate.pause()
+            def waiter():
+                entered.set()
+                answers.append(gate.checkpoint())
+                left.set()
+            thread = Thread(target=waiter, daemon=True)
+            thread.start()
+            self.assertTrue(entered.wait(2))
+            self.assertFalse(left.wait(0.03))
+            gate.request() if end else gate.release()
+            thread.join(2)
+            self.assertEqual(answers, [not end])
+            gate.release()
+            self.assertEqual(gate.checkpoint(), not end)
+
     def test_one_history(self):
-        from boundary import Journal
         orders = {k: Choice('wait') for k in 'XY'}
         results = {p.body.key: Effect(p.body, 'still', 0, Choice('wait')) for p in fixture(1).people if p.body.health}
         with tempfile.TemporaryDirectory(dir=HERE) as folder:
@@ -74,7 +101,6 @@ class Boundary(unittest.TestCase):
                 db.close()
 
     def test_storage_failure_does_not_publish_a_partial_frame(self):
-        from boundary import Journal
         orders = {k: Choice('wait') for k in 'XY'}
         results = {p.body.key: Effect(p.body, 'still', 0, orders[p.body.key])
                    for p in fixture(1).people if p.body.health}
@@ -94,7 +120,6 @@ class Boundary(unittest.TestCase):
                     db.close()
 
     def test_unjustified_delta(self):
-        from boundary import Journal
         s = fixture(1)
         for bad in (replace(s, rows=('.T..',)),
                     replace(s, people=(replace(s.people[0], mind=Mind('other')), *s.people[1:]))):
@@ -105,7 +130,6 @@ class Boundary(unittest.TestCase):
                                     {p.body.key: Effect(p.body, 'still', 0, Choice('wait')) for p in s.people[:2]})
 
     def test_blocked_attempt_still_needs_a_reachable_cell(self):
-        from boundary import Journal
         before = Scene(0, ('.*.*',), (Person(Body('Q', (0, 0), 0, 0), Mind()),))
         b = Body('Q', (0, 0), 0, 1)
         for target in ((999, 0), (-1, 0), (0, 1), (3, 0), (0.5, 0), (True, 0)):
@@ -125,7 +149,6 @@ class Boundary(unittest.TestCase):
                     db.close()
 
     def test_real_contention_keeps_both_impressions(self):
-        from boundary import Journal
         before = Scene(0, ('.*.',), tuple(Person(Body(k, (x, 0), 0, 0), Mind())
                                           for k, x in (('A', 0), ('B', 2))))
         orders = {k: Choice('pick', (1, 0)) for k in 'AB'}
@@ -142,7 +165,6 @@ class Boundary(unittest.TestCase):
                 book.append(before, Scene(1, ('.+.',), tuple(people)), orders, receipts)
 
     def test_double_receipt(self):
-        from boundary import Journal
         before = Scene(0, ('..',), tuple(Person(Body(k, (i, 0), 0, 0), Mind())
                                         for i, k in enumerate('AB')))
         orders = {'A': Choice('take', peer='B'), 'B': Choice('take', peer='A')}
@@ -157,7 +179,6 @@ class Boundary(unittest.TestCase):
                     book.append(before, after, orders, effects)
 
     def test_inert_archive_preserves_dead(self):
-        from boundary import Journal
         s = fixture()
         revived = replace(s.people[-1], body=Body('Z', (2, 0), 0, 0))
         with tempfile.TemporaryDirectory(dir=HERE) as folder:
@@ -181,26 +202,34 @@ class StaticIntegration(unittest.TestCase):
         self.assertIsInstance(fn.body[0], ast.Raise)
         self.assertIsInstance(fn.body[0].exc, ast.Call)
         self.assertEqual(fn.body[0].exc.func.id, 'PermissionError')
-        calls = [ast.unparse(n) for n in sorted(ast.walk(fn), key=lambda n: getattr(n, 'lineno', 0))
+        calls = [ast.unparse(n.func) for n in sorted(ast.walk(fn), key=lambda n: getattr(n, 'lineno', 0))
                  if isinstance(n, ast.Call)]
-        self.assertEqual(calls, ["PermissionError('Frame 01 locked')", 'type(limit)',
-            "ValueError('invalid budget')", 'Journal(TRIAL_PATH, initial)', 'range(limit)',
-            'stop.requested()', 'roster(current)', 'sense(current, key)',
-            'choose(p.body, p.mind, view)', 'settle(current, orders)',
-            'people.append(p)', 'revise(current.tick, p, orders[key], effect)',
-            'people.append(Person(effect.body, memory))', 'Person(effect.body, memory)',
-            'Scene(current.tick + 1, changes.rows, tuple(people))', 'tuple(people)',
-            'book.append(current, following, orders, changes.effects)', 'summary(current)'])
+        self.assertEqual(calls, ['PermissionError', 'type', 'ValueError', 'Journal', 'range',
+            'stop.checkpoint', 'roster', 'prior_for', 'sense', 'incline', 'retrieve', 'deliberate',
+            'Ballot', 'resolve', 'dispatch', 'anticipate', 'Record', 'settle', 'people.append',
+            'remember', 'confirm', 'Trace', 'replace', 'Thread', 'people.append', 'Person',
+            'Scene', 'tuple', 'book.append', 'summary'])
         code = ast.unparse(fn)
         for edge in ('current = initial', 'for key in roster(current):', 'p = owners[key]',
-                     'view = sense(', 'orders[key] = choose(', 'changes = settle(',
-                     'effect = changes.effects[key]', 'memory = revise(',
-                     'people.append(Person(effect.body, memory))', 'following = Scene(',
+                     'view = sense(current, key)', 'old = prior_for(p, current.tick)',
+                     'urge = incline(old.archive, p.body, p.mind, view)',
+                     'cues = retrieve(considered, urge.lessons[::-1])',
+                     'idea = deliberate(p.body, p.mind, view, considered, work, cues)',
+                     'permit = resolve(key, current.tick, p.mind.veto, commitment, old.skill.remaining, vote)',
+                     'motion = dispatch(p.body, p.mind, view, old.skill, permit.grant, permit.stop)',
+                     'orders[key] = motion.order', 'changes = settle(current, orders)',
+                     'old, record = prepared[key]', 'effect = changes.effects[key]',
+                     'archive = remember(old.archive, p.body, record.view, orders[key], effect, record.expected)',
+                     'confirm(record.motion.skill, effect)', 'thread = Thread(archive, skill, record)',
+                     'people.append(Person(effect.body, memory, thread))', 'following = Scene(',
+                     'book.append(current, following, orders, changes.effects)',
                      'current = following'):
             self.assertIn(edge, code)
         self.assertLess(code.index('book.append('), code.index('current = following'))
 
     def test_no_other_callers(self):
+        stages = {'sense', 'choose', 'settle', 'revise', 'incline', 'remember', 'dispatch',
+                  'resolve', 'deliberate', 'anticipate', 'retrieve', 'confirm'}
         for path in HERE.glob('*.py'):
             tree = ast.parse(path.read_text(encoding='utf-8'))
             for node in ast.walk(tree):
@@ -208,11 +237,11 @@ class StaticIntegration(unittest.TestCase):
                     self.assertNotEqual(ast.unparse(node.func).split('.')[-1], 'trial')
                 if isinstance(node, (ast.Import, ast.ImportFrom)):
                     self.assertNotIn('wiring', ast.unparse(node))
-                    self.assertFalse(any(a.asname and a.name in ('sense', 'choose', 'settle', 'revise')
+                    self.assertFalse(any(a.asname and a.name in stages
                                          for a in node.names))
                 if isinstance(node, ast.FunctionDef) and path.name != 'wiring.py':
                     parts = {ast.unparse(c.func).split('.')[-1] for c in ast.walk(node)
-                             if isinstance(c, ast.Call)} & {'sense', 'choose', 'settle', 'revise'}
+                             if isinstance(c, ast.Call)} & stages
                     self.assertLessEqual(len(parts), 1, node.name)
 
 

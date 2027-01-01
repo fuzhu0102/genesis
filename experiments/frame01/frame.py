@@ -45,6 +45,7 @@ class Mind:
 class Person:
     body: Body
     mind: Mind
+    thread: 'Thread | None' = None
 
 
 @dataclass(frozen=True)

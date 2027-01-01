@@ -39,6 +39,10 @@ def resolve(owner, tick, veto, commitment, remaining, vote):
     for action in (() if outdated else vote.plan):
         if action.verb in forbidden or (prefix and action.verb in exchanges):
             break
+        if (action.verb in exchanges and vote.impulse.verb in exchanges
+                and (action.verb, action.peer) != (vote.impulse.verb, vote.impulse.peer)):
+            # A plan for a different person or act cannot inherit this willingness.
+            break
         prefix.append(action)
         if action.verb in exchanges:
             break

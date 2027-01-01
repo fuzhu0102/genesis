@@ -39,7 +39,8 @@ def check_memory(tick, prior, next_mind, effect, damaged):
     check(next_mind.places == tuple(sorted(places.items())))
 
 
-def check_delta(scene, following, before, after, orders, effects):
+def check_delta(scene, following, before, after, orders, effects, rules):
+    check(rules in ('frame01-v1', 'cognition-02'))
     tick = scene.tick
     changes = {}
     claimed = set()
@@ -89,7 +90,12 @@ def check_delta(scene, following, before, after, orders, effects):
         check(a.tired == max(0, b.tired + spent - 4 * (out == 'rested')))
         damage = (max(a.hunger, a.thirst) >= 12) + (scene.rows[a.at[1]][a.at[0]] == '!')
         check(a.health == max(0, b.health - damage))
-        check_memory(tick, before[key].mind, after[key].mind, e, damage > 0)
+        if rules == 'frame01-v1':
+            check(before[key].thread is after[key].thread is None)
+            check_memory(tick, before[key].mind, after[key].mind, e, damage > 0)
+        else:
+            from continuity import check_record
+            check_record(scene, before[key], after[key], e)
     for key, senders in messages.items():
         check(effects[key].heard == tuple(sorted(senders)))
     for y, row in enumerate(scene.rows):

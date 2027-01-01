@@ -72,6 +72,14 @@ class Control(TestCase):
                       considered='explore', opposition=('move',))
         self.assertTrue(resolve('N', 5, (), 'explore', (Choice('move', (0, 1)),), vote).stop)
 
+    def test_social_planning_cannot_swap_a_person_or_escalate_an_offer(self):
+        from control import Ballot, resolve
+        selected = Choice('take', peer='C')
+        for proposal, alternative in ((selected, Choice('take', peer='B')),
+                                      (Choice('offer', peer='C'), Choice('give', peer='C'))):
+            vote = Ballot('N', 5, 'social', proposal, (alternative,), (), False)
+            self.assertEqual(resolve('N', 5, (), '', (), vote).grant, (proposal,))
+
     def test_fresh_objection_overrides_previous_path(self):
         from control import Ballot, resolve
         plan = (Choice('rest'),)
