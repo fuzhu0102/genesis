@@ -16,12 +16,19 @@ class Progress(unittest.TestCase):
             self.assertTrue(feed.is_file())
             doc = json.loads(build.read(feed))
             self.assertEqual(doc['revision'], build.git('rev-parse', 'HEAD'))
-            self.assertEqual(doc['current']['status'], 'subject_design')
+            self.assertEqual(doc['current']['status'], 'frame_only')
             self.assertEqual(doc['current']['batch'], 'B02')
-            self.assertIn('经历', doc['current']['experiment'])
-            self.assertIn('尚未开跑', doc['current']['scope'])
+            self.assertIn('骨架', doc['current']['experiment'])
+            self.assertIn('闭环未运行', doc['current']['scope'])
             self.assertIn('MC', doc['current']['scope'])
-            source = 'docs/continuity/subject.md'
+            from html import unescape
+            html = build.read(Path(temp) / 'index.html')
+            self.assertIn('href="#frame"', html)
+            self.assertIn('<iframe sandbox', html)
+            page = unescape(html.split('srcdoc="', 1)[1].split('"', 1)[0])
+            self.assertIn('静态样景', page)
+            self.assertNotIn('<script', page.lower())
+            source = 'experiments/frame01/README.md'
             self.assertEqual(doc['timeline'][-1]['source'], source)
             history = 'experiments/b02/contact.md'
             self.assertTrue(any(s['source'] == history and '不计入' in s['text']
@@ -42,6 +49,21 @@ class Progress(unittest.TestCase):
             self.assertIn('AGENTS.md', html)
             self.assertIn('status.json', html)
             self.assertTrue(any(p['path'].endswith('p4.md') for p in doc['documents']))
+
+    def test_frame_board(self):
+        html, feed = build.publish()
+        self.assertIn('frame', feed)
+        board = feed['frame']
+        self.assertEqual([s['id'] for s in board['systems']], list('WBCMSJO'))
+        self.assertFalse(board['executed'])
+        for s in board['systems']:
+            for value in ('name', 'done', 'gap', 'state'):
+                self.assertIn(s[value], html)
+            for path in s['evidence']:
+                self.assertTrue((build.ROOT / path).is_file())
+                self.assertIn('/blob/' + feed['revision'] + '/' + path, html)
+        for field in ('now', 'intervention', 'milestone'):
+            self.assertIn(board[field], html)
 
     def test_categories(self):
         self.assertTrue(hasattr(build, 'progress'))

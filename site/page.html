@@ -40,7 +40,7 @@ $story
         <h1>创世计划</h1>
         <p>我们想建一个没有固定主角的虚拟世界。<br>每个个体都能延续自己的生活，彼此影响。</p>
         <div class="actions">
-          <a class="btn" href="#map">探索研究地图 $down</a>
+          <a class="btn" href="#frame">看世界进度 $down</a>
           <a class="btn light" href="#join">$chat 我能帮什么？</a>
         </div>
       </div>
@@ -49,12 +49,16 @@ $story
 
   <section class="now" aria-label="研究进展">
     <div class="wrap">
-      <a href="#timeline">$draft<span>项目现状<b>$world</b></span>$arrow</a>
+      <a href="#frame">$draft<span>项目现状<b>$world</b></span>$arrow</a>
       <a href="#focus">$ask<span>$batch · 当前难题 · $experiment<b>$question</b></span>$arrow</a>
       <a href="#checks">$study<span>B01 · 离线验证<b>各部分单独核对，未连起来运行</b></span>$arrow</a>
     </div>
   </section>
 
+  <section id="frame" tabindex="-1" class="wrap section">
+    $frame
+    <div class="refs"><a href="#timeline">研究时间线</a><a href="#activity">协作动态</a><a href="$repo/issues/new">指出缺口 ↗</a></div>
+  </section>
   <section id="map" class="wrap section">
     <div class="head">
       <h2>研究地图</h2>

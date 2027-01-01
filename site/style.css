@@ -62,6 +62,14 @@ h1{font:900 clamp(56px,5.45vw,84px)/1.24 "Songti SC",STSong,SimSun,serif;letter-
 #map{padding-block:35px 25px}
 .head{margin-bottom:21px;align-items:baseline}
 .head h2{font-size:clamp(25px,2.2vw,34px)}
+#frame .head{flex-wrap:wrap;color:var(--green);margin-bottom:10px}
+#frame .gate,.systems b{color:#9c411a;font-weight:600}
+.systems{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(255px,100%),1fr));gap:12px;margin-top:18px}
+.systems article,.systems iframe{width:100%;min-height:194px;border:1px solid var(--line);border-radius:14px;background:white;padding:14px}
+.systems article{display:flex;flex-direction:column;gap:5px;font-size:14px}
+.systems h3{display:flex;justify-content:space-between;flex-wrap:wrap;margin-bottom:3px}
+.systems h3 small{color:var(--green);background:var(--soft);padding:2px 6px;border-radius:6px}
+.systems .refs:last-child{margin-top:auto;gap:4px 10px;font:13px/1.5 monospace;color:var(--green)}
 .total,.head time{color:var(--dim);font-size:14px}
 .text-link,.refs a,.scenes a{gap:6px;color:var(--green);font-weight:600;font-size:14px}
 
