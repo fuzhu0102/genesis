@@ -51,6 +51,8 @@
 
 公开开发例可在 Windows x64 上用 CPython 3.12 标准库分别运行，命令见上表。它们不含正式试题和独立答案。[验收摘要、中断记录与局限](experiments/final-v1/index.md)
 
+**结题后的两窗修订。** 冻结版遇到读数过期，可能漏掉同时发生的隔离或覆盖故障；两扇窗预测同分，也可能一起失去参选机会。新的开发工作请看[两窗修订与对照](experiments/window_v2/README.md)。上表仍是原版结果。
+
 ## 按兴趣往下读
 
 - 想评估整体路线：[第一版设计总览](docs/final-v1/index.md) · [设计边界与开放问题](docs/decisions/index.md)

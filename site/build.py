@@ -29,6 +29,7 @@ SOURCES = {
     "experiments/b01/README.md": "P0 参考实现",
     **{f"experiments/b01/p{i}.md": f"P{i} 参考实现" for i in range(1, 5)},
     "experiments/final-v1/index.md": "验收摘要",
+    "experiments/window_v2/README.md": "两窗修订与对照",
     "experiments/final-v1/protocol.md": "实验规程",
     "research/final-v1/index.md": "研究依据",
 }
