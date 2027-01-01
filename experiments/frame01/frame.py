@@ -112,7 +112,7 @@ class Choice:
 
 
 def choose(body: Body, mind: Mind, view: View) -> Choice:
-    """Consider affordances; the owner can decline even the best proposal."""
+    """Frame 01 test double only. Not a cognitive controller (D09)."""
     if body.at != view.at or not body.health:
         raise ValueError('no usable view')
     options = [Choice('wait', reason='stay', score=1)]

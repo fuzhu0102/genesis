@@ -1,4 +1,4 @@
-"""Private, finite memory update from a supplied personal receipt only."""
+"""Legacy fixed impressions (Frame 01 test double only, D09)."""
 from dataclasses import replace
 from frame import Choice, Mind, Person, Trace
 from effects import Effect
