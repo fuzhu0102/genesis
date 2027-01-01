@@ -16,11 +16,19 @@ class Progress(unittest.TestCase):
             self.assertTrue(feed.is_file())
             doc = json.loads(build.read(feed))
             self.assertEqual(doc['revision'], build.git('rev-parse', 'HEAD'))
-            self.assertEqual(doc['current']['status'], 'contact_examples')
+            self.assertEqual(doc['current']['status'], 'subject_design')
             self.assertEqual(doc['current']['batch'], 'B02')
-            self.assertIn('握着', doc['current']['experiment'])
-            self.assertIn('受力', doc['current']['scope'])
-            self.assertEqual(doc['timeline'][-1]['source'], 'experiments/b02/contact.md')
+            self.assertIn('经历', doc['current']['experiment'])
+            self.assertIn('尚未开跑', doc['current']['scope'])
+            self.assertIn('MC', doc['current']['scope'])
+            source = 'docs/continuity/subject.md'
+            self.assertEqual(doc['timeline'][-1]['source'], source)
+            history = 'experiments/b02/contact.md'
+            self.assertTrue(any(s['source'] == history and '不计入' in s['text']
+                                for s in doc['timeline']))
+            self.assertFalse(any(history in t['sources'] for t in doc['topics']))
+            self.assertTrue(all(source in t['sources'] for t in doc['topics']
+                                if t['id'] in doc['current']['focus']))
             self.assertIn('experiments/b02/checkpoint.md', [s['source'] for s in doc['timeline']])
             self.assertIn('experiments/b02/wave01.md', [s['source'] for s in doc['timeline']])
             self.assertEqual(doc['baseline']['held'], 16)

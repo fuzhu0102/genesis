@@ -90,11 +90,10 @@
     "id": "B2",
     "title": "局部感知",
     "question": "没看到一格和看见它是空的，有什么不同？",
-    "known": "P0 区分了未观察、已观察和回执未到。光格例进一步区分了收到光、能分辨和当时已有解码依据。",
+    "known": "P0 区分了未观察、已观察和回执未到。",
     "open": "持续运行时，局部观察和迟到回执如何可靠衔接？",
     "state": "checked",
     "sources": [
-      "experiments/b02/contact.md",
       "docs/final-v1/body.md",
       "experiments/b01/README.md"
     ],
@@ -110,11 +109,10 @@
     "id": "B3",
     "title": "行动与代价",
     "question": "想跳过去，就一定跳成功吗？",
-    "known": "P1 区分了请求与实际动作。握板例中，即使位置与当前受力相同，下一次扰动时的受力也可能不同。",
+    "known": "P1 区分了请求与实际动作。",
     "open": "长期连续行动中的代价和恢复是否仍能准确记录？",
     "state": "checked",
     "sources": [
-      "experiments/b02/contact.md",
       "docs/final-v1/body.md",
       "experiments/b01/p1.md"
     ],
@@ -230,9 +228,10 @@
     "title": "愿意付出多少",
     "question": "同样会开灯，为什么有时愿意走远路，有时不愿意？",
     "known": "P3 的静态对照中，不同过去经历可改变甚至反转选择。",
-    "open": "这种取舍能否在个体自己产生的长期经历中形成？",
+    "open": "这种取舍能否从自身经历中形成？恢复后仍能讲出往事，怎样检验它还在影响取舍？",
     "state": "checked",
     "sources": [
+      "docs/continuity/subject.md",
       "docs/final-v1/histories.md",
       "experiments/b01/p3.md"
     ],
@@ -398,9 +397,10 @@
     "title": "覆盖每个实体",
     "question": "从没见过修桥人的船夫，他的经历也能接得上吗？",
     "known": "离线首轮有两对覆盖材料的过程完全相同，补上独立范围后才分出合规与遗漏。不能让已有日志自己证明没有漏人。",
-    "open": "开放世界里，怎样找到独立于现有记录的覆盖依据？",
+    "open": "如何独立确认所有人的经历都接得上，包括没有开口、从未相遇的人？",
     "state": "open",
     "sources": [
+      "docs/continuity/subject.md",
       "experiments/b02/wave01.md",
       "experiments/b02/preflight.md",
       "experiments/b02/README.md",
@@ -437,9 +437,10 @@
     "title": "决定者的延续",
     "question": "一个读过全部档案的继任者，怎样和原来的人区分？",
     "known": "离线首轮有 8 张卡即使补齐给定依据，也分不清未完成的判断由谁承接。权限可以核对，不能拿它证明身份。",
-    "open": "什么独立证据能把原决定者的延续和接替者读档区分开？",
+    "open": "答案相同时，怎样分清本人接着思考、重新思考和接替者照着档案作答？谁还能改变走向？",
     "state": "open",
     "sources": [
+      "docs/continuity/subject.md",
       "experiments/b02/wave01.md",
       "experiments/b02/preflight.md",
       "experiments/b02/README.md",
@@ -480,9 +481,10 @@
     "title": "共同历史",
     "question": "换个人来看，谁做过决定、谁付过代价还对得上吗？",
     "known": "已收信、正文仍在和按期生效是三件事。眼前状态一样，接续时仍可能一边欠一道手续，另一边已经办完。",
-    "open": "怎样在不预知未来的条件下保留待办，并确认只有一个接手方能推进？",
+    "open": "如何确认暂停或变速不改变任何人的经历、选择和相互影响，且始终只有一条活动历史？",
     "state": "open",
     "sources": [
+      "docs/continuity/subject.md",
       "experiments/b02/checkpoint.md",
       "experiments/b02/wave01.md",
       "experiments/b02/README.md",
