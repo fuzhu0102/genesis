@@ -90,10 +90,11 @@
     "id": "B2",
     "title": "局部感知",
     "question": "没看到一格和看见它是空的，有什么不同？",
-    "known": "P0 在限定材料下区分了未观察、已观察和回执未到。",
+    "known": "P0 区分了未观察、已观察和回执未到。光格例进一步区分了收到光、能分辨和当时已有解码依据。",
     "open": "持续运行时，局部观察和迟到回执如何可靠衔接？",
     "state": "checked",
     "sources": [
+      "experiments/b02/contact.md",
       "docs/final-v1/body.md",
       "experiments/b01/README.md"
     ],
@@ -109,10 +110,11 @@
     "id": "B3",
     "title": "行动与代价",
     "question": "想跳过去，就一定跳成功吗？",
-    "known": "P1 在限定材料下区分了请求与实际动作，并计入恢复代价。",
+    "known": "P1 区分了请求与实际动作。握板例中，即使位置与当前受力相同，下一次扰动时的受力也可能不同。",
     "open": "长期连续行动中的代价和恢复是否仍能准确记录？",
     "state": "checked",
     "sources": [
+      "experiments/b02/contact.md",
       "docs/final-v1/body.md",
       "experiments/b01/p1.md"
     ],
