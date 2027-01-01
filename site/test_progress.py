@@ -52,7 +52,7 @@ class Progress(unittest.TestCase):
 
     def test_frame_board(self):
         html, feed = build.publish()
-        self.assertIn('frame', feed)
+        self.assertIn('frame', feed.keys())
         board = feed['frame']
         self.assertEqual([s['id'] for s in board['systems']], list('WBCMSJO'))
         self.assertFalse(board['executed'])
@@ -62,8 +62,27 @@ class Progress(unittest.TestCase):
             for path in s['evidence']:
                 self.assertTrue((build.ROOT / path).is_file())
                 self.assertIn('/blob/' + feed['revision'] + '/' + path, html)
-        for field in ('now', 'intervention', 'milestone'):
+        for field in ('now', 'intervention', 'milestone', 'chain'):
+            self.assertIn(field, board.keys())
             self.assertIn(board[field], html)
+        for path in ('docs/frame01.md', 'experiments/frame01/wiring.py'):
+            self.assertIn(feed['source_root'] + path, html)
+
+    def test_board_fails_closed(self):
+        from copy import deepcopy
+        original = json.loads(build.read(build.RECORDS / 'frame.json'))
+        for mistake in ('executed', 'cycle', 'unknown', 'overclaim'):
+            board = deepcopy(original)
+            if mistake == 'executed':
+                board['executed'] = True
+            elif mistake == 'cycle':
+                board['systems'][0]['needs'] = ['J']
+            elif mistake == 'unknown':
+                board['systems'][1]['evidence'] = ['../private']
+            else:
+                board['systems'][2]['state'] = '运行通过'
+            with self.subTest(mistake=mistake), self.assertRaises(ValueError):
+                build.dashboard.render(board, build.ROOT, 'https://github.com/')
 
     def test_categories(self):
         self.assertTrue(hasattr(build, 'progress'))

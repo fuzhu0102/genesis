@@ -80,6 +80,25 @@ class Effects(unittest.TestCase):
 
 
 class Private(unittest.TestCase):
+    def test_wait_is_abstention(self):
+        with self.assertRaises(ValueError):
+            Mind(veto=('wait',))
+
+    def test_old_offer(self):
+        b = Body('L', (0, 0), 0, 0, ('fruit',))
+        m = Mind(past=(Trace(0, b.at, 'offer', 'offered', 'R'),), interest=6)
+        self.assertNotEqual(choose(b, m, View(3, b.at, (), ('R',))).verb, 'give')
+
+    def test_wrong_transaction(self):
+        from effects import Effect
+        from growth import revise
+        b = Body('L', (0, 0), 0, 0)
+        self.assertIn('order', Effect.__annotations__)
+        receipt = Effect(replace(b, bag=('fruit',)), 'received', 2, Choice('take', peer='R'))
+        for tick, peer in [(3, 'R'), (2, 'S')]:
+            with self.assertRaises(ValueError):
+                revise(tick, Person(b, Mind()), Choice('take', peer=peer), receipt)
+
     def test_materials_and_avoiding_danger(self):
         b = Body('L', (0, 0), 0, 0)
         m = Mind(curiosity=5)
@@ -97,7 +116,7 @@ class Private(unittest.TestCase):
         from growth import revise
         b = Body('L', (0, 0), 7, 0)
         m = revise(1, Person(b, Mind()), Choice('take', peer='R'),
-                   Effect(replace(b, bag=('fruit',)), 'received'))
+                   Effect(replace(b, bag=('fruit',)), 'received', 1, Choice('take', peer='R')))
         self.assertGreater(dict(m.affinity)['R'], 0)
 
     def test_recall_is_not_an_order(self):
@@ -118,14 +137,14 @@ class Private(unittest.TestCase):
         from growth import revise
         hand = Body('Q', (1, 1), 3, 2)
         old = Mind(past=tuple(Trace(i, (1, 1), 'wait', 'still') for i in range(5)))
-        loss = Effect(hand, 'blocked', ('R',))
+        loss = Effect(hand, 'blocked', 6, Choice('move', (2, 1)), ('R',))
         changed = revise(6, Person(hand, old), Choice('move', (2, 1)), loss)
         self.assertLess(dict(changed.places)[2, 1], 0)
         self.assertEqual(changed.inbox, ('R',))
         self.assertNotIn(old.past[0], changed.past)
         self.assertEqual(old.places, ())
         with self.assertRaises(ValueError):
-            revise(6, Person(hand, old), Choice('wait'), Effect(replace(hand, key='R'), 'still'))
+            revise(6, Person(hand, old), Choice('wait'), Effect(replace(hand, key='R'), 'still', 6, Choice('wait')))
 
     def test_darkness(self):
         s = Scene(9, ('..*',), (Person(Body('A', (0, 0), 1, 0), Mind()),))

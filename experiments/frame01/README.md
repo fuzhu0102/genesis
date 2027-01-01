@@ -8,4 +8,16 @@
 
 对照与撤回条件：给选择部件手写相同视野，只改疲劳、个人否决或对地点的印象；给结算部件手写互斥动作和交换次序的输入；给存储部件手写过期基线。如果所有人都只能采果、表态直接转移物品、同一格被取两次、旧历史可以覆盖新历史，退回对应部件，禁止联试。
 
+## 如何复核
+
+在仓库根目录，使用 CPython 标准库。Windows x64、CPython 3.14.9 下已分别核对部件和静态接线。
+
+```sh
+python -ISB -X utf8 -m unittest discover -s experiments/frame01 -v
+python -B -X utf8 -m unittest discover -s site
+node --check site/page.js
+```
+
+[调度与存储](boundary.py)只用临时目录中的手写记录检查。[静态接线检查](test_boundary.py)解析 [wiring.py](wiring.py) 的语法树，不导入、不调用入口。数据库只用来验证一次独立写入和拒绝矛盾记录，不恢复个体。[系统分工、假设、里程碑与撤回条件](../../docs/frame01.md)。
+
 成本：小网格，Python 标准库，有限匿名输入。每个部件独立取材，禁止把输出喂给其他环节。网站只画静态示意。闭环未运行，不开展 B02 同一性实验。

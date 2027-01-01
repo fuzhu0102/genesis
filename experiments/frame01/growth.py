@@ -7,7 +7,8 @@ from effects import Effect
 def revise(tick: int, person: Person, order: Choice, receipt: Effect) -> Mind:
     before, mind = person.body, person.mind
     after, result = receipt.body, receipt.outcome
-    if before.key != after.key or (mind.past and mind.past[-1].tick >= tick):
+    if (before.key != after.key or receipt.tick != tick or receipt.order != order
+            or (mind.past and mind.past[-1].tick >= tick)):
         raise ValueError('foreign or out-of-order receipt')
     past = (*mind.past[-3:], Trace(tick, after.at, order.verb, result, order.peer))
     # Details expire before habits. A failed transfer is not proof of hostility.

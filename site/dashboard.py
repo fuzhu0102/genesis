@@ -10,6 +10,8 @@ def render(board, root, base):
     names = {}
     cards = []
     for s in systems:
+        if s['state'] not in {'待建', '部分', '单测', '静查'}:
+            raise ValueError('未知工程状态')
         if not s['evidence'] or not set(s['needs']) <= names.keys():
             raise ValueError('缺少依据或前置系统')
         refs = []
@@ -33,6 +35,10 @@ def render(board, root, base):
 .#...~~..
 .....~..C</pre>静态样景 · A 和 B 看得见果子 *，C 看不见。</html>'''
     return f'''<div class="head"><h2>世界骨架</h2><b>{escape(board['milestone'])}</b></div>
+      <h3 class="chain">{escape(board['chain'])}</h3>
       <p>{escape(board['now'])}</p><p class="gate">{escape(board['intervention'])}</p>
       <div class="systems"><iframe sandbox title="静态样景：同一片河岸，三种视野" srcdoc="{escape(sketch)}"></iframe>
-      {''.join(cards)}</div>'''
+      {''.join(cards)}</div>
+      <div class="refs"><a href="{escape(base)}docs/frame01.md">分工、风险与里程碑</a>
+      <a href="{escape(base)}experiments/frame01/wiring.py">接线源码</a>
+      <a href="{escape(base)}experiments/frame01/README.md">怎样复核</a></div>'''

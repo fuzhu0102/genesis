@@ -7,6 +7,8 @@ from frame import Body, Choice, Scene, distance
 class Effect:
     body: Body
     outcome: str
+    tick: int
+    order: Choice
     heard: tuple[str, ...] = ()
 
 
@@ -86,7 +88,7 @@ def settle(scene: Scene, orders: dict[str, Choice]) -> Changes:
         damage = int(max(hunger, thirst) >= 12) + int(grid[at[1]][at[0]] == '!')
         after = replace(b, at=at, bag=tuple(bag), hunger=hunger, tired=tired,
                         thirst=thirst, health=max(0, b.health - damage))
-        results[key] = Effect(after, outcome)
+        results[key] = Effect(after, outcome, scene.tick, c)
     # Only previously growing plants mature, including those outside every view.
     if scene.tick % 4 == 3:
         for y, row in enumerate(scene.rows):

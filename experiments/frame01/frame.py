@@ -36,6 +36,10 @@ class Mind:
     inbox: tuple[str, ...] = ()
     interest: int = 0
 
+    def __post_init__(self):
+        if 'wait' in self.veto:
+            raise ValueError('abstention must remain available')
+
 
 @dataclass(frozen=True)
 class Person:
@@ -127,7 +131,8 @@ def choose(body: Body, mind: Mind, view: View) -> Choice:
         if peer in mind.inbox and 'fruit' not in body.bag:
             propose(body.hunger + regard, 'take', 'invitation', peer=peer)
         if 'fruit' in body.bag:
-            offered = last and last.outcome == 'offered' and last.peer == peer
+            offered = (last and last.tick == view.tick - 1 and last.action == 'offer'
+                       and last.outcome == 'offered' and last.peer == peer)
             propose(mind.interest + regard + int(bool(offered)), 'give' if offered else 'offer',
                     'share', peer=peer)
     places = dict(mind.places)
