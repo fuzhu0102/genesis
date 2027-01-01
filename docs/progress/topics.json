@@ -477,10 +477,11 @@
     "id": "E5",
     "title": "共同历史",
     "question": "换个人来看，谁做过决定、谁付过代价还对得上吗？",
-    "known": "桥例把事实和获知分开。甲晚收到消息不改变丁已付的租金；乙还不知超支时，系统不能用复议提醒泄露它。",
-    "open": "中断或更正后，怎样保证各方共同历史一致？",
+    "known": "已收信、正文仍在和按期生效是三件事。眼前状态一样，接续时仍可能一边欠一道手续，另一边已经办完。",
+    "open": "怎样在不预知未来的条件下保留待办，并确认只有一个接手方能推进？",
     "state": "open",
     "sources": [
+      "experiments/b02/checkpoint.md",
       "experiments/b02/wave01.md",
       "experiments/b02/README.md",
       "research/b02/sleep.md",

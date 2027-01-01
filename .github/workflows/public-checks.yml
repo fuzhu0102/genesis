@@ -25,6 +25,7 @@ jobs:
           python3 -ISB -X utf8 experiments/b02/test_views.py
           python3 -ISB -X utf8 experiments/b02/devtest.py
           python3 -ISB -X utf8 experiments/b02/test_limits.py
+          python3 -ISB -X utf8 experiments/b02/test_checkpoint.py
           node --check site/page.js
           python3 -B site/build.py --output "$RUNNER_TEMP/preview"
           python3 -m json.tool "$RUNNER_TEMP/preview/status.json" > /dev/null
