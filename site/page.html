@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#faf8f1">
+  <title>创世计划 · Genesis — 研究进展与协作</title>
+  <meta name="description" content="一个让个体各自生活、彼此影响的虚拟世界。了解创世计划的进展、离线实验、开放问题与参与方式。">
+  <link rel="icon" href="$favicon">
+  <link rel="canonical" href="https://fuzhu0102.github.io/genesis/">
+  <link rel="alternate" type="application/json" href="$status_url" title="创世计划 · 项目状态">
+  <meta property="og:title" content="创世计划 · 如果你是下游的船夫呢？">
+  <meta property="og:description" content="一座没搭完的桥，三个没有共同视角的人。怎样让每一个实体的昨天接得上今天？">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://fuzhu0102.github.io/genesis/">
+  <meta property="og:image" content="https://fuzhu0102.github.io/genesis/river.webp">
+  <style>$css</style>
+</head>
+<body id="top">
+<a class="skip" href="#main">跳到正文</a>
+$icons
+<header>
+  <div class="wrap bar">
+    <a class="brand" href="#top">$logo <b>创世计划</b><span>GENESIS</span></a>
+    <nav aria-label="页面导航">
+      <a href="#top" aria-current="location">项目概览</a><a href="#map">研究地图</a><a href="#checks">实验记录</a><a href="#activity">项目动态</a><a href="#join">参与协作</a>
+    </nav>
+    <a class="github" href="$repo">$giticon GitHub $out</a>
+    <button class="menu" aria-expanded="false" aria-label="展开导航" hidden>☰</button>
+  </div>
+</header>
+<main id="main">
+  <section class="hero">
+    <img class="land" src="$river" alt="山间晨光下，有人走上木桥，船夫正沿河驶来" width="2172" height="724" fetchpriority="high">
+    <div class="wrap">
+      <div class="intro">
+        <div class="kicker"><span></span> 连续自我研究 &nbsp; / &nbsp; GENESIS</div>
+        <h1>创世计划</h1>
+        <p>我们想建一个没有固定主角的虚拟世界。<br>每个个体都能各自生活、彼此影响。即使无人关注，它的昨天也能接得上今天。</p>
+        <div class="actions">
+          <a class="btn" href="#map">探索研究地图 $arrow</a>
+          <a class="btn light" href="#join">参与讨论 $chat</a>
+        </div>
+      </div>
+    </div>
+  </section>
+  <div class="wrap">
+    <section class="now" aria-labelledby="stage">
+      <div class="phase"><div class="eyebrow"><i></i> $batch · 研究主线</div>
+        <h2 id="stage">$phase</h2><p>$summary</p><a class="text-link" href="#focus">看当前问题 $arrow</a></div>
+      <div class="progress">
+        <div class="line"><h3>B01 <span>离线分项核对</span></h3>
+          <a href="#checks">查看记录 $arrow</a>
+        </div>
+        <div class="steps">$steps</div>
+        <p><b>已结题 · $pairs 对符合预期</b> · P5 未启封<span>资料更新 · $date</span></p>
+      </div>
+    </section>
+    <section id="focus" aria-label="当前问题">
+      <div class="refs"><b>现在最想弄清</b>$focus</div>
+      <p>$scope <a href="#timeline">为什么走到这一步？</a></p>
+    </section>
+    <section id="map" class="section">
+      <div class="head">
+        <div><div class="eyebrow">01 &nbsp; / &nbsp; RESEARCH MAP</div><h2>六个方向，一座桥</h2></div>
+        <a class="text-link" href="#connections">看它们如何关联 $arrow</a>
+      </div>
+      <p class="deck">甲想修桥，乙想把答应送来的木料留下来补屋顶。要是甲另找木料，把桥修得太低，下游的丙明天还能把船开过去吗？</p>
+      <div class="groups">$groups</div>
+    </section>
+  </div>
+  <section class="directory" id="connections">
+    <div class="wrap">
+      <div class="eyebrow">研究地图 &nbsp; / &nbsp; $count 个问题</div>
+      <h2>一次选择，怎样影响下一次生活？</h2>
+      <div class="graph" aria-label="研究方向的逻辑关系">
+        <div class="cycle">$cycle</div>
+        <p>行动改变共同世界，各方在不同时间得知结果，新的经历又会影响下一次选择。</p>
+        <div class="support">$support</div>
+        <p>无论走到哪一步，都要确认谁在延续自己的经历，以及遇到故障时怎样保护各方。</p>
+      </div>
+      <div class="tools" hidden>
+        <label class="search">$search<input type="search" placeholder="搜索问题、关键词或编号" aria-label="搜索研究问题"></label>
+        <select aria-label="按方向筛选" id="area"><option value="">全部方向</option>$options</select>
+        <select aria-label="按证据筛选" id="state"><option value="">全部状态</option>$states</select>
+        <button id="clear">重置</button>
+      </div>
+      <div id="matches" role="status"></div>
+      <div id="topics">$topics</div>
+      <button id="more" class="btn light" hidden></button>
+      <p id="empty" hidden>没有符合条件的问题。可以减少关键词，或重置筛选。</p>
+    </div>
+  </section>
+  <section class="wrap section" id="checks">
+    <div class="head">
+      <div><div class="eyebrow">02 &nbsp; / &nbsp; EXPERIMENTS</div><h2>实验记录</h2></div>
+      <a class="text-link" href="$results">原始验收摘要 $out</a>
+    </div>
+    <p class="deck">B01 使用事先写好的匿名片段。物理变化、可见记录、单次判断和结果核对各自独立，判断不会驱动下一次行动。</p>
+    <div class="figures">
+      <div><strong>$done <small>项</small></strong>离线分项通过</div>
+      <div><strong>$pairs <small>对</small></strong>项目方已核对</div>
+      <div><strong>$dev <small>项</small></strong>公开开发例</div>
+    </div>
+    $checks
+    <p class="note">以上为项目方报告。P1 至 P4 均非盲测。P5 的 16 对未启封，四类均未决。正式试题和独立答案没有公开，开发例不能复现正式验收。分项通过也不能证明身份连续或主观体验。</p>
+    <div class="refs"><a href="$protocol">检查规程 $out</a><a href="$review">独立复核 $out</a><a href="$research">研究依据 $out</a></div>
+  </section>
+  <section id="timeline"><div class="wrap section">
+    <div class="eyebrow">RESEARCH TIMELINE</div><h2>为什么从选择走到接续？</h2>
+    <ol class="timeline">$timeline</ol>
+  </div></section>
+  <section class="wrap section" id="activity">
+    <div class="head"><div><div class="eyebrow">03 &nbsp; / &nbsp; CHANGELOG</div><h2>项目动态</h2></div>
+      <a href="$repo/commits/main/" class="text-link">全部提交 $out</a></div>
+    <p class="deck">下方列出 GitHub 的协作动态，每类最多展示最近五条。议题中的反例和建议有待复核，代码检查也不能代替实验验收。</p>
+    $board
+    <h3 class="subhead">最近更新的资料与实现</h3>
+    <div class="board files">$recent</div>
+    <h3 class="subhead">主线变更</h3><ol class="changes">$history</ol>
+    <aside class="agent" id="agents"><h3>给开发者和 Agent</h3>
+      <p>先看当前问题和已有依据，再用编号找到相关讨论。状态文件与本页同步生成，保留来源、版本和未决项。</p>
+      <div class="refs"><a href="$status_url">项目状态 JSON $out</a><a href="$repo/blob/main/AGENTS.md">Agent 协作规则 $out</a><a href="$repo/blob/main/CONTRIBUTING.md">贡献指南 $out</a><a href="$repo/blob/main/site/README.md">数据说明 $out</a></div>
+    </aside>
+  </section>
+  <section id="join">
+    <div class="wrap section">
+      <div class="eyebrow">04 &nbsp; / &nbsp; CONTRIBUTE</div>
+      <h2>如果你是下游的船夫呢？</h2>
+      <p class="deck">同一座桥，换个人来看。试着找出一个方案没能解释的地方，就可以开始参与研究。</p>
+      <div class="story">
+        <div class="scene" aria-hidden="true"></div>
+        <div>
+          <div class="choices" hidden aria-label="切换视角" role="group">
+            <button aria-pressed="true">丙 · 船夫</button>
+            <button aria-pressed="false">甲 · 修桥人</button>
+            <button aria-pressed="false">乙 · 供料人</button>
+          </div>
+          <div class="voices" aria-live="polite">
+            <article><h3>我的船过不去了。</h3><p>我从没见过修桥的人，也不知道桥是谁搭的。要是我昨天就付了运费，今天改道的代价由谁承担？我还能决定不出航吗？</p><a class="text-link" href="#E1">谁被漏掉了？ $arrow</a></article>
+            <article><h3>我照约定来取木料。</h3><p>屋顶漏雨的消息还没传来。我怎么会知道对方已经改了主意？即使后来知道了，也不能把今天早上白走的路抹去。</p><a class="text-link" href="#B5">何时才能知道？ $arrow</a></article>
+            <article><h3>我想先留下木料。</h3><p>我撤回了还没交付的部分，但还没想好怎么修屋顶。这是否意味着别人可以替我下单？昨天的承诺又能管到什么时候？</p><a class="text-link" href="#D2">谁能改变决定？ $arrow</a></article>
+          </div>
+        </div>
+      </div>
+      <p class="note">这里是设计讨论用的虚构场景。欢迎带着反例来讨论，请只使用虚构情境和公开资料。</p>
+      <div class="actions"><a class="btn" href="$repo/issues/new/choose">发起讨论 $out</a>
+        <a class="btn light" href="$repo/issues">已有议题 $out</a>
+        <a class="text-link" href="$repo/blob/main/CONTRIBUTING.md">贡献指南 $arrow</a></div>
+      <div class="routes"><a href="$bridge">读修桥的故事 $out</a><a href="$repo/issues/3">讨论其他架构 #3 $out</a><a href="$design">查看第一版设计 $out</a></div>
+    </div>
+  </section>
+</main>
+<footer><div class="wrap"><span>创世计划 · GENESIS</span><span>资料版本 <a href="$repo/commit/$revision">$short</a> · $date</span><a href="$repo/tree/$revision/site">网站源码</a><a href="$repo/blob/main/LICENSE">AGPL-3.0-only</a><a href="#top">回到顶部 ↑</a></div></footer>
+<script>$script</script>
+</body></html>
