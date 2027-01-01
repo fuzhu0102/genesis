@@ -19,6 +19,8 @@ REPO = progress.REPO
 STATES = {"checked": "部分验证", "design": "已有设计", "open": "尚待解决"}
 SOURCES = {
     "experiments/frame01/README.md": "世界骨架与独立检查",
+    "experiments/frame01/test_agenda.py": "同一身体拦截，不同的选择",
+    "research/cognition.md": "直觉与思考的分歧：纸面推演",
     "README.md": "项目首页",
     "docs/final-v1/body.md": "身体与世界",
     "docs/final-v1/loop.md": "认知循环",

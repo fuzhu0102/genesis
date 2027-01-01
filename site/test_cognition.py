@@ -41,6 +41,11 @@ class CognitionBoard(unittest.TestCase):
         for term in ('当前在办', '需要干预', '研究分歧', '阻塞', 'BGE', '入口锁止'):
             self.assertIn(term, html)
 
+    def test_autonomy_is_not_measured_by_survival(self):
+        html = dashboard.render(self.board, ROOT, BASE)
+        for term in ('演化的自主性', '生存率', '身体拦截', 'experiments/frame01/test_agenda.py'):
+            self.assertIn(term, html)
+
     def test_unknown_or_unbacked_cognition_fails_closed(self):
         for change in ('unknown_state', 'bad_source', 'duplicate', 'blank_gap'):
             board = copy.deepcopy(self.board)
