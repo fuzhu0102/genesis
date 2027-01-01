@@ -231,6 +231,7 @@
     "open": "这种取舍能否从自身经历中形成？恢复后仍能讲出往事，怎样检验它还在影响取舍？",
     "state": "checked",
     "sources": [
+      "experiments/frame01/README.md",
       "docs/continuity/subject.md",
       "docs/final-v1/histories.md",
       "experiments/b01/p3.md"

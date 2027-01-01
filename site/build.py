@@ -10,6 +10,7 @@ from string import Template
 import subprocess
 from urllib.parse import urlencode
 import progress
+import dashboard
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -17,6 +18,7 @@ RECORDS = ROOT / 'docs' / 'progress'
 REPO = progress.REPO
 STATES = {"checked": "部分验证", "design": "已有设计", "open": "尚待解决"}
 SOURCES = {
+    "experiments/frame01/README.md": "世界骨架与独立检查",
     "README.md": "项目首页",
     "docs/final-v1/body.md": "身体与世界",
     "docs/final-v1/loop.md": "认知循环",
@@ -223,13 +225,14 @@ def publish(standalone=False, activity=None):
     logo = read(HERE / "mark.svg")
     current = data['current']
     documents = progress.catalogue(git)
+    frame = json.loads(read(RECORDS / 'frame.json'))
     feed = dict(schema_version=1, repository=REPO, revision=revision, revision_date=date,
                 source_root=f'{REPO}/blob/{revision}/', license='AGPL-3.0-only',
                 guidelines=[f'{REPO}/blob/main/{p}' for p in ('AGENTS.md','CONTRIBUTING.md')],
                 rules='只用公开合成材料。讨论和合并不授予实验、部署或身份接入许可。',
                 baseline=dict(batch='B01', status='closed', pairs=sum(c.get('pairs',0) for c in checks),
                               held=checks[-1]['held'], public_examples=sum(c.get('dev',0) for c in checks)),
-                evidence_states=STATES, topics=topics, documents=documents, activity=activity, **data)
+                evidence_states=STATES, topics=topics, documents=documents, activity=activity, frame=frame, **data)
     timeline = ''.join(f'<li><time>{escape(s["date"])}</time><h3>{escape(s["title"])}</h3>'
                        f'<p>{escape(s["text"])}</p>{source(s["source"])}</li>' for s in data['timeline'])
     recent = []
@@ -238,6 +241,7 @@ def publish(standalone=False, activity=None):
         links = ''.join(f'<li>{link(r["url"], r["path"])}</li>' for r in entries[:4])
         recent.append(f'<div><h3>{link(REPO+"/tree/main/"+folder, label+" ↗")}</h3><ul>{links}</ul></div>')
     html = Template(read(HERE / "page.html")).substitute(
+        frame=dashboard.render(frame, ROOT, feed['source_root']),
         board=progress.board(activity, revision), recent=''.join(recent), timeline=timeline,
         **{k: escape(current[k]) for k in ('stage', 'architecture', 'world', 'batch',
                                           'question', 'experiment', 'scope')},

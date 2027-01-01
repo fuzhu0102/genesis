@@ -1,0 +1,23 @@
+{
+  "executed": false,
+  "milestone": "部件已单测 · 接线已静查 · 联试待批",
+  "chain": "局部感知 → 权衡与选择 → 共同裁定 → 身体与记忆改变 → 下一次选择",
+  "now": "七个系统已有实现。现在能分别检查每一段；箭头表示源码连接，还没观察过完整的一步。",
+  "intervention": "闭环未运行。下一步需负责人另批初态、步数、停步与现场保留方案。合并不会解锁。",
+  "work": [
+    {"area":"产品","decision":"没有访客，也不派任务。每个人都可以什么也不做。","risk":"能选择等待，不代表长期有自己的生活。"},
+    {"area":"研发","decision":"全员共用一张地图，一起结算；每人只收到自己的结果。","risk":"实际写盘失败时能否全员一起停下，尚未联试。"},
+    {"area":"研究","decision":"两人争一颗果子，没摘到的人也能留下印象。","risk":"要区分真实的落空与根本够不到的地点。"},
+    {"area":"管理","decision":"部件、接线、有限联试分开验收。当前停在联试前。","risk":"不能用代码合并或检查通过代替试跑许可。"},
+    {"area":"可视化","decision":"对照三个人的视野，每张卡都能带着版本反馈。","risk":"示意图只解释规则，不能当作世界实况。"}
+  ],
+  "systems": [
+    {"id":"W","name":"共同世界与时间","state":"单测","done":"昼夜、再生、采集与搭桥","gap":"长期资源平衡","needs":[],"evidence":["experiments/frame01/effects.py","experiments/frame01/test_effects.py"]},
+    {"id":"B","name":"身体与感知","state":"单测","done":"近处视野、食水、疲劳与受伤","gap":"长期生存压力","needs":["W"],"evidence":["experiments/frame01/frame.py","experiments/frame01/test_effects.py"]},
+    {"id":"C","name":"心智与决策","state":"单测","done":"独处时可探索、休息或放弃","gap":"是否反复卡在同一选择","needs":["B"],"evidence":["experiments/frame01/frame.py","experiments/frame01/test_frame.py"]},
+    {"id":"M","name":"记忆与成长","state":"单测","done":"近期细节会忘，地点印象另存","gap":"经历自然改变后续选择","needs":["C","W"],"evidence":["experiments/frame01/growth.py","experiments/frame01/test_effects.py"]},
+    {"id":"S","name":"社会交互","state":"单测","done":"答应后仍可不送；一方递出、另一方接取才转移","gap":"能否自发建立关系","needs":["B","C"],"evidence":["research/frame01.md","experiments/frame01/test_effects.py"]},
+    {"id":"J","name":"调度与持久化","state":"单测","done":"全员排程、整帧追加、拒绝旧档覆盖","gap":"写入故障下的实际停步","needs":["W","M","S"],"evidence":["experiments/frame01/invariants.py","experiments/frame01/test_boundary.py"]},
+    {"id":"O","name":"观察与管理","state":"单测","done":"只读汇总、全世界统一停步请求","gap":"运行中停步，未做真实恢复","needs":["J"],"evidence":["experiments/frame01/boundary.py","experiments/frame01/test_boundary.py"]}
+  ]
+}
