@@ -326,10 +326,11 @@
     "id": "D2",
     "title": "自己决定",
     "question": "答应送木料后，交付前还能改主意吗？",
-    "known": "候选提案允许确认、撤回、拒绝或继续考虑。",
-    "open": "如何在多人并发时保留每个人真正的决定权？",
+    "known": "乙可以要求明早再考虑。候选设计把到期、送达、注意到、重新决定和授予许可分开；提醒不替乙签字。",
+    "open": "怎样分清乙主动放弃、没注意到和系统根本没给机会？",
     "state": "design",
     "sources": [
+      "docs/continuity/reconsideration.md",
       "docs/continuity/decision-path.md"
     ],
     "related": [
@@ -358,10 +359,11 @@
     "id": "D4",
     "title": "交付与冲突",
     "question": "交货消息重复到了，会不会把木料交两次？",
-    "known": "候选提案要求提交前核对撤回、资源、操作编号和冲突。",
+    "known": "同号查询不能重复扣费。落梁和进船改动不同物件，仍要在提交时复查桥孔占用和横梁位置。",
     "open": "多人并发或失联时怎样避免重复交付又不永久阻塞？",
     "state": "design",
     "sources": [
+      "docs/continuity/world-cases.md",
       "docs/continuity/decision-path.md"
     ],
     "related": [
@@ -393,10 +395,11 @@
     "id": "E1",
     "title": "覆盖每个实体",
     "question": "从没见过修桥人的船夫，他的经历也能接得上吗？",
-    "known": "世界约束要求逐一考虑所有实体，不能只看被关注的人。",
-    "open": "如果一开始就漏掉了某个实体，怎样发现它？",
+    "known": "只查已有日志，分不清下游无人还是漏掉了船夫。有限场景可用独立名册核对，也要包括与桥毫无关系的个体。",
+    "open": "开放世界里，怎样找到独立于现有记录的覆盖依据？",
     "state": "open",
     "sources": [
+      "docs/continuity/world-cases.md",
       "docs/decisions/index.md",
       "docs/continuity/decision-path.md"
     ],
@@ -461,10 +464,12 @@
     "id": "E5",
     "title": "共同历史",
     "question": "换个人来看，谁做过决定、谁付过代价还对得上吗？",
-    "known": "桥的反例要求分别记录各方决定、获知时刻和后果。",
+    "known": "桥例把事实和获知分开。甲晚收到消息不改变丁已付的租金；乙还不知超支时，系统不能用复议提醒泄露它。",
     "open": "中断或更正后，怎样保证各方共同历史一致？",
     "state": "open",
     "sources": [
+      "docs/continuity/world-cases.md",
+      "docs/continuity/reconsideration.md",
       "docs/decisions/index.md",
       "docs/continuity/decision-path.md"
     ],

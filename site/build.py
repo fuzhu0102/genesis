@@ -26,6 +26,8 @@ SOURCES = {
     "docs/final-v1/index.md": "第一版设计",
     "docs/decisions/index.md": "设计约束",
     "docs/continuity/decision-path.md": "桥的反例",
+    "docs/continuity/world-cases.md": "多方事实与知情对照",
+    "docs/continuity/reconsideration.md": "本人复议与许可对照",
     "experiments/b01/README.md": "P0 参考实现",
     **{f"experiments/b01/p{i}.md": f"P{i} 参考实现" for i in range(1, 5)},
     "experiments/final-v1/index.md": "验收摘要",
