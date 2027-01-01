@@ -246,11 +246,12 @@
     "id": "C5",
     "title": "先看哪里",
     "question": "去窗边看一眼，值不值得花时间？",
-    "known": "P4 中按条件查看比只看总表多看 16 次，多命中 4 次。付出时间但没读到标记的 8 次没有净增益。",
-    "open": "什么时候值得多看一眼？谁来决定这段时间值多少？",
+    "known": "P4 中按条件查看比只看总表多看 16 次，多命中 4 次。没读到标记的 8 次没有净增益。结题后发现，预测同分会让两扇有用的窗一起落选。新版单独比较各窗，过期也不能解除隔离或覆盖故障。",
+    "open": "换一批材料，保留两扇窗还值得吗？谁来决定查看时间值多少？",
     "state": "checked",
     "sources": [
       "experiments/b01/p4.md",
+      "experiments/window_v2/README.md",
       "experiments/final-v1/index.md",
       "docs/final-v1/histories.md",
       "docs/final-v1/runtime.md"

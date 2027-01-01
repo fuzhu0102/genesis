@@ -40,7 +40,10 @@ jobs:
         shell: pwsh
         run: |
           $env:PYTHONPATH = $null
-          foreach ($test in 'devtest','p1_test','p2_devtest','p3_test','p4_test') {
+          foreach ($test in 'devtest','p1_test','p2_devtest','p3_test') {
             python -I -S -B -X utf8 "experiments/b01/$test.py"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+          # Runs the unchanged P4 suite first, then its separate regression cases.
+          python -I -S -B -X utf8 experiments/window_v2/check.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
