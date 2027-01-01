@@ -118,10 +118,11 @@ def _options(w, s, p):
         if w.goal == 'food' and s.fruit:
             yield _step('eat'), s
         return
-    if p in w.occupied or distance(s.at, p) > 1:
+    if distance(s.at, p) > 1:
         return
     tile = '.' if p in s.opened else _tile(w, p)
-    if p != s.at and p not in s.trail and tile in WALK:
+    # A body occupies the square, not the ground resource. Picking never touches its bag.
+    if p not in w.occupied and p != s.at and p not in s.trail and tile in WALK:
         yield _step('move', p), replace(s, at=p, trail=s.trail + (s.at,))
     if tile == '*' and w.goal == 'food' and not s.fruit:
         yield _step('pick', p), replace(s, fruit=True)
@@ -129,7 +130,7 @@ def _options(w, s, p):
         yield _step('drink', p), s
     if tile == 'T' and not s.wood:
         yield _step('cut', p), replace(s, wood=True, opened=s.opened + (p,), trail=())
-    if tile == '~' and s.wood:
+    if tile == '~' and s.wood and p not in w.occupied:
         yield _step('build', p), replace(s, wood=False, opened=s.opened + (p,), trail=())
 
 

@@ -18,6 +18,17 @@ EAT = Choice('eat', reason='ate')
 
 
 class Planning(unittest.TestCase):
+    def test_ground_fruit_is_in_reach_without_entering_an_occupied_square(self):
+        from planning import deliberate
+        b = Body('A', EAST, 6, 1)
+        v = View(2, EAST, LINE + (((3, 0), '.'),), ('B',), (FAR,))
+        thought = deliberate(b, Mind(), v, 'food', None, ())
+        self.assertEqual(thought.plan, (PICK, EAT))
+        no_exit = View(2, EAST, ((EAST, '.'), (FAR, '*')), ('B',), (FAR,))
+        self.assertFalse(deliberate(b, Mind(), no_exit, 'explore', None, ()).plan)
+        gone = replace(v, tiles=((HERE, '.'), (EAST, '.'), (FAR, '+')))
+        self.assertFalse(deliberate(b, Mind(), gone, 'food', None, ()).plan)
+
     def test_slice_yields_a_search_boundary_not_an_order(self):
         self.assertTrue(Path(__file__).with_name('planning.py').is_file(), '缺少规划部件')
         from planning import deliberate

@@ -12,6 +12,11 @@ BASE = 'https://github.com/fuzhu0102/genesis/blob/' + 'a' * 40 + '/'
 
 
 class CognitionBoard(unittest.TestCase):
+    def test_open_capability_gaps_cannot_be_hidden_by_static_checks(self):
+        html = dashboard.render(self.board, ROOT, BASE)
+        for text in ('想出办法', '是否采纳', '个人关切', '长期步法', '未达认知试跑条件'):
+            self.assertTrue(text in self.board['intervention'] and text in html, text)
+
     def setUp(self):
         self.board = json.loads((CANDIDATE / 'docs/progress/frame.json').read_text(encoding='utf8'))
 

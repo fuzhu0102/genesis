@@ -8,6 +8,18 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 
 class TestMotor(unittest.TestCase):
+    def test_ground_fruit_is_in_reach_for_both_new_and_continuing_instructions(self):
+        from frame import Body, Mind, View, Choice
+        from motor import Skill, dispatch
+        b = Body('A', (1, 0), 6, 1)
+        v = View(2, b.at, ((b.at, '.'), ((2, 0), '*')), ('B',), ((2, 0),))
+        pick = Choice('pick', (2, 0))
+        prior = Skill('A', (pick, Choice('eat')), last_tick=1)
+        for grant in (None, (pick,)):
+            self.assertEqual(dispatch(b, Mind(), v, prior, grant, False).order, pick)
+        step = Choice('move', (2, 0))
+        self.assertEqual(dispatch(b, Mind(), v, prior, (step,), False).order, Choice('wait'))
+
     def test_conditioned_pause_neither_retargets_nor_depends_on_a_thought(self):
         from frame import Body, Mind, View, Choice
         import inspect, motor, experience

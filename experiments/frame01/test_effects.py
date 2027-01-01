@@ -13,6 +13,20 @@ class Effects(unittest.TestCase):
         self.left = Body('L', (0, 0), 1, 1)
         self.right = Body('R', (2, 0), 2, 1)
 
+    def test_ground_fruit_is_shared_but_the_occupants_bag_is_not(self):
+        from effects import settle
+        occupant = replace(self.right, bag=('wood',))
+        people = (Person(replace(self.left, at=(1, 0)), Mind()), Person(occupant, Mind()))
+        scene = Scene(2, ('..*.',), people)
+        orders = {'L': Choice('pick', (2, 0)), 'R': Choice('wait')}
+        result = settle(scene, orders)
+        self.assertEqual(result.rows, ('..+.',))
+        self.assertEqual(result.effects['L'].body.bag, ('fruit',))
+        self.assertEqual(result.effects['R'].body.bag, ('wood',))
+        self.assertEqual(result.effects['R'].body.at, (2, 0))
+        contest = settle(scene, {k: Choice('pick', (2, 0)) for k in 'LR'})
+        self.assertCountEqual([r.outcome for r in contest.effects.values()], ['picked', 'blocked'])
+
     def test_conflict(self):
         from effects import settle
         people = (Person(self.left, Mind()), Person(self.right, Mind()))

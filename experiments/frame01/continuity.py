@@ -85,6 +85,33 @@ def _check_motion_evidence(b, view, permit, brake, reason):
     check(reason == next((name for name, present in evidence if present), 'approved'))
 
 
+def _check_inquiry(b, old, urge, review):
+    """Audit the reported contrast, not a second choice of what to do."""
+    from invariants import check
+    target = old.resistance.attempted if old.resistance else urge.proposal
+    action = Choice(target.verb, target.target, target.peer)
+    records = [s for s in old.archive.attempts if (s.attempted.verb, s.attempted.target, s.attempted.peer)
+               == (action.verb, action.target, action.peer)]
+    stopped = [s.readings for s in records if s.barrier]
+    passed = [s.readings for s in records if not s.barrier]
+    inquiry = review.inquiry
+    if not stopped:
+        check(inquiry is None and not review.objections)
+        return
+    check(inquiry and inquiry.attempted == action and inquiry.evidence == tuple(s.tick for s in records))
+    # Every stopped reading must lie strictly on the same side of every
+    # dispatched reading. Two tied explanations must both remain visible.
+    axes = []
+    matches = []
+    for i, name in enumerate(('hunger', 'thirst', 'tired', 'health')):
+        signs = {(s[i] > p[i]) - (s[i] < p[i]) for s in stopped for p in passed}
+        if signs in ({1}, {-1}):
+            axes.append(name)
+            matches.append(any(s[i] == getattr(b, name) for s in stopped))
+    check(inquiry.axes == tuple(axes))
+    check(review.objections == ((action,) if matches and all(matches) else ()))
+
+
 def check_record(scene, p, following, effect):
     """Check custody and observable deltas. Never run a second decision or settlement."""
     from dataclasses import replace
@@ -125,14 +152,7 @@ def check_record(scene, p, following, effect):
     check(all(c == selected for c in idea.rejected))
     banned = set(p.mind.veto).union(idea.veto)
     denied = {(c.verb, c.target, c.peer) for c in r.review.objections + idea.rejected}
-    inquiry = r.review.inquiry
-    if inquiry:
-        key = inquiry.attempted
-        records = [s for s in old.archive.attempts if (s.attempted.verb, s.attempted.target, s.attempted.peer)
-                   == (key.verb, key.target, key.peer)]
-        check(any(s.barrier for s in records) and inquiry.evidence == tuple(s.tick for s in records))
-    if r.review.objections:
-        check(inquiry and inquiry.axes and r.review.objections == (inquiry.attempted,))
+    _check_inquiry(b, old, urge, r.review)
     draft, routine, path = r.prepared, urge.routine, permit.grant
     brake = urge.flinch
     if brake:

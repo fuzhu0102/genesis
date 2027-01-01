@@ -228,11 +228,12 @@
     "title": "愿意付出多少",
     "question": "同样会开灯，为什么有时愿意走远路，有时不愿意？",
     "known": "P3 给定经历能反转选择。独立对照中，未决问题改变对线索的注意，练习和主动纠正改变下一步是否会自动准备。",
-    "open": "哪些短时反应会成为长期习惯？怎样识别误把正在思考的事当成行动目的的记录？",
+    "open": "有了可行方案，能否决定先做完手上的事？练习细节淡去后还留下什么？两种读数同时变化，不能只凭日期认定其中一个是原因。",
     "state": "checked",
     "sources": [
       "research/cognition.md",
       "research/habits.md",
+      "experiments/frame01/test_thread.py",
       "experiments/frame01/test_agenda.py",
       "experiments/frame01/README.md",
       "docs/continuity/subject.md",

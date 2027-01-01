@@ -15,6 +15,48 @@ from effects import Effect
 
 
 class ThreadTests(unittest.TestCase):
+    def test_objection_needs_the_actual_contrast_not_just_matching_dates(self):
+        from agenda import Inquiry, Question, Resistance
+        from continuity import Record, Thread, check_record
+        from experience import Attempt
+        at, pond = (0, 0), (1, 0)
+        drink, wait = Choice('drink', pond, reason='drank'), Choice('wait')
+        v = View(2, at, ((at, '.'), (pond, '~')), ())
+        b = Body('K', at, 0, 10, thirst=3)
+        a = replace(b, thirst=4)
+        past = (Trace(0, at, 'drink', 'drank', expected='drank'), Trace(1, at, 'wait', 'still', expected='still'))
+        mind = Mind(past=past, veto=('rest',))
+        context = (False, True, False, True)
+        episodes = (Episode(0, 'drink', pond, '~', 'drank', 7, 'drank', context=context, goal='water',
+                            changes=(0, 8, -1, 0)), Episode(1, 'wait', at, '.', 'still', 0, 'still', context=context))
+        attempts = (Attempt(0, drink, (0, 11, 9, 6), ''), Attempt(1, drink, (0, 3, 10, 6), 'fatigue protection'))
+        def record(tick, q, source, reason):
+            impulse = Impulse('K', tick, 'water', drink, (), (), 'water', '平静')
+            idea = Thought('K', tick, None, (drink,), ('rest',), '', topic='water')
+            path = (drink,) if source == 'thought' else ()
+            plan = Program('K', tick, source, path, 'water' if path else '')
+            motion = Motion('K', tick, wait, Skill('K', last_tick=tick), reason)
+            return Record(replace(v, tick=tick), impulse, 'water', (), idea, plan, motion, 'still', q,
+                          Program('K', tick, 'idle', (), ''))
+        previous = record(1, Question('water', (), ''), 'thought', 'fatigue protection')
+        old = Thread(Archive('K', episodes, (), attempts), Skill('K', last_tick=1), previous, (),
+                     Resistance('K', 1, drink, 'fatigue protection'))
+        p = Person(b, mind, old)
+        scene = Scene(2, ('.~',), (p,))
+        last = Episode(2, 'wait', at, '.', 'still', -1, 'still', context=context, changes=(0, -1, 0, 0))
+        action = Choice('drink', pond)
+        def inspect(axes):
+            inquiry = Inquiry(action, axes, (0, 1))
+            q = Question('water', (action,), '', inquiry=inquiry)
+            thread = Thread(Archive('K', (*episodes, last), (), attempts), Skill('K', last_tick=2),
+                            record(2, q, 'decline', 'stopped'))
+            following = Person(a, replace(mind, past=(*past, Trace(2, at, 'wait', 'still', expected='still'))), thread)
+            check_record(scene, p, following, Effect(a, 'still', 2, wait))
+        inspect(('thirst', 'tired'))
+        for axes in (('health',), ('tired',), ('thirst', 'hunger'), ('tired', 'tired')):
+            with self.subTest(axes=axes), self.assertRaises(ValueError):
+                inspect(axes)
+
     def test_matching_orders_cannot_invent_an_offer_or_its_recipient(self):
         from agenda import Question
         from continuity import Record, Thread
