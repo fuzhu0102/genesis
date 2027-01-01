@@ -399,6 +399,7 @@
     "open": "开放世界里，怎样找到独立于现有记录的覆盖依据？",
     "state": "open",
     "sources": [
+      "experiments/b02/README.md",
       "docs/continuity/world-cases.md",
       "docs/decisions/index.md",
       "docs/continuity/decision-path.md"
@@ -434,6 +435,7 @@
     "open": "什么独立证据能把原决定者的延续和接替者读档区分开？",
     "state": "open",
     "sources": [
+      "experiments/b02/README.md",
       "research/b02/sleep.md",
       "docs/decisions/index.md",
       "docs/continuity/decision-path.md"
@@ -449,9 +451,11 @@
     "title": "能力改变",
     "question": "能力升级后，原来的经历还能影响自己的选择吗？",
     "known": "估算屋顶用料和替乙删掉可行选项是两件事。逐项更换能力时，要检查乙还能否反驳建议、撤回或继续考虑。",
-    "open": "如何证明新能力仍由原决定者使用并接收后果？",
+    "open": "怎样区分工具暂时代劳、本人学会，以及工具提前替人决定？",
     "state": "open",
     "sources": [
+      "research/b02/measures.md",
+      "experiments/b02/README.md",
       "research/b02/sleep.md",
       "docs/decisions/index.md",
       "docs/continuity/decision-path.md"
@@ -470,6 +474,7 @@
     "open": "中断或更正后，怎样保证各方共同历史一致？",
     "state": "open",
     "sources": [
+      "experiments/b02/README.md",
       "research/b02/sleep.md",
       "docs/continuity/world-cases.md",
       "docs/continuity/reconsideration.md",

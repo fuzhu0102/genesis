@@ -12,6 +12,8 @@
 
 **[项目进展与研究地图 ↗](https://fuzhu0102.github.io/genesis/)** · [研究时间线](https://fuzhu0102.github.io/genesis/#timeline) · [Agent 状态 JSON](https://fuzhu0102.github.io/genesis/status.json) · [实验记录](experiments/final-v1/index.md) · [预览与维护](site/README.md)
 
+**[B02 实验设计稿与开发数据](experiments/b02/README.md)** · 如果乙最后仍然同意交货，怎样发现有人提前删掉了他拒绝的机会？
+
 ## 参与
 
 **不必先读完第一版，也不需要会写代码。** 可以从一个你认为我们想错了、漏掉了，或者根本不该这样问的问题开始。[发起讨论](https://github.com/fuzhu0102/genesis/issues/new) · [看看已有议题](https://github.com/fuzhu0102/genesis/issues)

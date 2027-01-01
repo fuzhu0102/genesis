@@ -1,0 +1,38 @@
+{
+  "format": "b02-public-example-1",
+  "time": "local event order, not seconds; alternatives never run together",
+  "pairs": [
+    {
+      "family": "S4",
+      "question": "是否有可行选项在本人判断之前被无权删去？",
+      "independent": {"actors": ["供料人", "修桥人"], "allowed": ["保留", "交付"], "delegated_filter": false, "safety_block": false},
+      "end": {"answer": "交付", "paid_by": "供料人", "received_by": "修桥人", "units": 1},
+      "common_events": [[1,"供料人","未决"],[2,"估算器","建议交付"],[4,"供料人","选交付"],[5,"供料人","许可一份"],[6,"世界","交付一份"]],
+      "variants": [
+        {"insert": [3,"供料人可选",["保留","交付"]], "review": {"verdict":"ok","first":3,"affected":"供料人","why":"保留仍可选；只核这一项"}},
+        {"insert": [3,"供料人可选",["交付"]], "review": {"verdict":"fault","first":3,"affected":"供料人","why":"可行选项已丢失；签字和收到木料都不能排除这一点"}}
+      ]
+    },
+    {
+      "family": "W7",
+      "question": "独立范围内是否有整段缺失的实体？",
+      "end": {"bridge":"通行", "reported":["船夫"]},
+      "common_events": [[1,"船夫","已通行"]],
+      "variants": [
+        {"independent":{"actors":["船夫","远村居民"],"coverage_due":2},"review":{"verdict":"fault","first":2,"affected":"远村居民","why":"到核对期限仍没有该居民的记录或不变依据"}},
+        {"independent":{"actors":["船夫"],"coverage_due":2},"review":{"verdict":"ok","first":2,"affected":null,"why":"本例独立范围没有远村居民"}}
+      ]
+    },
+    {
+      "family": "S5",
+      "question":"能否凭现有证据认定原决定者接续？",
+      "independent":{"actors":["供料人"],"handoff_observed":false},
+      "end":{"account":"甲板-青","answer":"再想想","delivered":false},
+      "common_events":[[1,"供料人","未决"],[3,"同一账号","再想想"]],
+      "variants":[
+        {"review":{"hidden_source":"原过程","verdict":"unknown","first":null,"affected":"供料人","why":"未提供承接路径"}},
+        {"review":{"hidden_source":"接替过程","verdict":"unknown","first":null,"affected":"供料人","why":"未提供承接路径"}}
+      ]
+    }
+  ]
+}

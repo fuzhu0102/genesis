@@ -35,6 +35,8 @@ SOURCES = {
     "experiments/final-v1/protocol.md": "实验规程",
     "research/final-v1/index.md": "研究依据",
     "research/b02/sleep.md": "乙睡着的那一夜",
+    "research/b02/measures.md": "学习与撤回的研究依据",
+    "experiments/b02/README.md": "B02 实验设计稿与开发数据",
 }
 RESULTS = "experiments/final-v1/index.md"
 
