@@ -1,0 +1,212 @@
+"""手写匿名单次输入；若同一刺激在相反经验下仍给出相同取舍，退回该部件。
+只用标准库和小元组，写入与提议分开检查，不把任何结果当作下一份材料。
+"""
+from dataclasses import asdict, replace
+import json
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from frame import Body, Choice, Mind, Trace, View
+from effects import Effect
+import experience as exp
+from experience import Archive, Episode, remember
+
+HERE = (1, 1)
+EAST = (2, 1)
+WEST = (0, 1)
+
+
+class RememberTests(unittest.TestCase):
+    def test_same_receipt_label_can_relieve_or_aggravate_discomfort(self):
+        order = Choice('drink', EAST)
+        view = View(4, HERE, ((HERE, '.'), (EAST, '~')), ())
+        for thirst, sign in ((7, 1), (0, -1)):
+            before = Body('A', HERE, 0, 1, thirst=thirst)
+            receipt = Effect(Body('A', HERE, 0, 2), 'drank', 4, order)
+            saved = remember(Archive('A'), before, view, order, receipt, 'drank')
+            event, = saved.episodes
+            self.assertEqual((event.tick, event.at, event.tile, event.verb, event.outcome),
+                             (4, EAST, '~', 'drink', 'drank'))
+            self.assertGreater(event.value * sign, 0)
+            json.dumps(asdict(saved), allow_nan=False)
+
+    def test_surprise_amplifies_actual_gain_not_predicted_result(self):
+        order = Choice('take', peer='B')
+        view = View(4, HERE, ((HERE, '.'),), ('B',))
+        before = Body('A', HERE, 5, 0)
+        receipt = Effect(Body('A', HERE, 5, 1, ('fruit',)), 'received', 4, order)
+        for expected, value in (('', 4), ('received', 4), ('blocked', 8)):
+            event, = remember(Archive('A'), before, view, order, receipt, expected).episodes
+            self.assertEqual((event.peer, event.at, event.outcome, event.expected, event.value),
+                             ('B', HERE, 'received', expected, value))
+
+    def test_only_bound_receipts_are_admissible(self):
+        b = Body('A', HERE, 0, 0)
+        v = View(4, HERE, ((HERE, '.'), (EAST, '*')), ())
+        order = Choice('pick', EAST)
+        receipt = Effect(Body('A', HERE, 0, 1), 'blocked', 4, order)
+        for bad in (replace(receipt, tick=3), replace(receipt, body=replace(b, key='B')),
+                    replace(receipt, order=Choice('pick', WEST)), replace(receipt, outcome='ate'),
+                    replace(receipt, body=replace(b, at=EAST))):
+            with self.assertRaises(ValueError):
+                remember(Archive('A'), b, v, order, bad, 'picked')
+        replay = Archive('A', (Episode(4, 'wait', HERE, '.', 'still', 0),))
+        for archive, view in ((Archive('B'), v), (replay, v), (Archive('A'), replace(v, at=WEST)),
+                              (Archive('A'), replace(v, tiles=((HERE, '.'),)))):
+            with self.assertRaises(ValueError):
+                remember(archive, b, view, order, receipt, '')
+
+    def test_discard_exact_details_but_pool_similar_contexts(self):
+        old = Episode(0, 'drink', EAST, '~', 'blocked', -1, 'drank')
+        recent = (Episode(1, 'wait', HERE, '.', 'still', 0),
+                  Episode(2, 'wait', HERE, '.', 'still', -1),
+                  Episode(3, 'wait', HERE, '.', 'still', -1))
+        a = Archive('A', (old, *recent), (exp.Gist('drink', '~', '', (4,)),))
+        b = Body('A', HERE, 1, 0)
+        order = Choice('wait')
+        v = View(4, HERE, ((HERE, '.'),), ())
+        saved = remember(a, b, v, order, Effect(b, 'still', 4, order), '')
+        self.assertEqual(saved.episodes, (*recent, Episode(4, 'wait', HERE, '.', 'still', 0)))
+        self.assertEqual(saved.gists, (exp.Gist('drink', '~', '', (4, -2)),))
+        self.assertNotIn('blocked', json.dumps(asdict(saved)))
+        self.assertEqual(a.episodes[0], old)
+
+
+class ImpulseTests(unittest.TestCase):
+    def test_same_cue_opposite_experiences_change_action_attention_and_emotion(self):
+        b = Body('A', HERE, 1, 2, thirst=1)
+        v = View(5, HERE, ((HERE, '.'), (EAST, '~')), ())
+        good = Archive('A', (Episode(1, 'drink', EAST, '~', 'drank', 6),))
+        bad = Archive('A', (Episode(1, 'drink', EAST, '~', 'drank', -1),))
+        approach = exp.incline(good, b, Mind(), v)
+        avoid = exp.incline(bad, b, Mind(), v)
+        self.assertEqual((approach.owner, approach.tick, approach.goal), ('A', 5, 'water'))
+        self.assertEqual((approach.proposal.verb, approach.proposal.target), ('drink', EAST))
+        self.assertEqual((avoid.proposal.verb, avoid.goal), ('rest', 'rest'))
+        self.assertNotEqual(approach.attention, avoid.attention)
+        self.assertNotEqual(approach.emotion, avoid.emotion)
+        self.assertEqual(avoid.lessons, ('drink:drank@2,1',))
+        self.assertTrue(avoid.recall)
+        json.dumps(asdict(avoid), allow_nan=False)
+
+    def test_reconstruct_from_gist_without_inventing_event_or_location(self):
+        b = Body('A', HERE, 0, 2, thirst=1)
+        v = View(5, HERE, ((HERE, '.'), (WEST, '~')), ())
+        for values, goal in (((4, 6), 'water'), ((-2, -1), 'rest')):
+            gist = exp.Gist('drink', '~', '', values)
+            result = exp.incline(Archive('A', (), (gist,)), b, Mind(), v)
+            self.assertEqual(result.goal, goal)
+            self.assertEqual(result.lessons, ())
+            self.assertIn('概括', result.recall[0])
+            self.assertNotIn('drank', result.recall[0])
+        similar = Archive('A', (Episode(1, 'drink', EAST, '~', 'drank', 5),))
+        result = exp.incline(similar, b, Mind(), v)
+        self.assertEqual(result.proposal.target, WEST)
+        self.assertIn('类比', result.recall[0])
+        self.assertEqual(result.lessons, ('drink:drank@2,1',))
+
+    def test_offering_is_initiative_not_delivery_or_consent(self):
+        b = Body('A', HERE, 0, 0, ('fruit',))
+        v = View(5, HERE, ((HERE, '.'),), ('B',))
+        opening = exp.incline(Archive('A'), b, Mind(), v)
+        self.assertEqual((opening.goal, opening.proposal.verb, opening.proposal.peer),
+                         ('social', 'offer', 'B'))
+        offered = Trace(4, HERE, 'offer', 'offered', 'B')
+        reconsider = exp.incline(Archive('A'), b, Mind(past=(offered,), veto=('give',)), v)
+        self.assertEqual(reconsider.proposal.verb, 'wait')
+        self.assertEqual(reconsider.veto, ('give',))
+        unseen = exp.incline(Archive('A'), b, Mind(past=(offered,)), replace(v, near=()))
+        self.assertEqual(unseen.proposal.verb, 'wait')
+
+    def test_reject_specific_invitation_not_every_visible_peer(self):
+        b = Body('A', HERE, 1, 0)
+        v = View(5, HERE, ((HERE, '.'),), ('B', 'C'))
+        bad = Archive('A', (Episode(0, 'take', HERE, '.', 'blocked', -1, 'received', 'B'),))
+        good = Archive('A', (Episode(0, 'take', HERE, '.', 'received', 3, 'received', 'B'),))
+        refuse = exp.incline(bad, b, Mind(inbox=('B',)), v)
+        accept = exp.incline(good, b, Mind(inbox=('B',)), v)
+        other = exp.incline(bad, b, Mind(inbox=('B', 'C')), v)
+        stale = exp.incline(good, b, Mind(inbox=('D',)), v)
+        self.assertEqual((refuse.proposal.verb, refuse.veto), ('wait', ('take',)))
+        self.assertEqual(refuse.lessons, ('take:blocked@1,1',))
+        self.assertEqual((accept.proposal.verb, accept.proposal.peer), ('take', 'B'))
+        self.assertEqual((other.proposal.peer, other.veto), ('C', ()))
+        self.assertEqual(stale.proposal.verb, 'wait')
+
+    def test_explore_novel_free_visible_one_step_even_without_request(self):
+        b = Body('A', HERE, 0, 0)
+        v = View(5, HERE, ((HERE, '.'), (EAST, '.'), (WEST, '.'), ((1, 0), '!'),
+                          ((1, 2), '.'), ((3, 1), '.')), (), ((1, 2),))
+        m = Mind(past=(Trace(3, WEST, 'move', 'moved'), Trace(4, HERE, 'move', 'moved')))
+        result = exp.incline(Archive('A'), b, m, v)
+        self.assertEqual((result.goal, result.proposal.verb, result.proposal.target),
+                         ('explore', 'move', EAST))
+        vetoed = exp.incline(Archive('A'), b, Mind(veto=('move',)), v)
+        self.assertEqual(vetoed.proposal.verb, 'wait')
+        trapped = exp.incline(Archive('A'), b, m, replace(v, occupied=(EAST, WEST, (1, 2))))
+        self.assertEqual(trapped.proposal.verb, 'wait')
+
+    def test_hunger_reopens_choice_after_an_offer_and_without_inventory(self):
+        v = View(5, HERE, ((HERE, '.'), (EAST, '*')), ('B',))
+        m = Mind(past=(Trace(4, HERE, 'offer', 'offered', 'B'),))
+        for hunger, bag, goal, verb in ((6, (), 'food', 'pick'), (6, ('fruit',), 'food', 'eat'),
+                                        (0, ('fruit',), 'social', 'give')):
+            result = exp.incline(Archive('A'), Body('A', HERE, hunger, 0, bag), m if bag else Mind(), v)
+            self.assertEqual((result.goal, result.proposal.verb), (goal, verb))
+            self.assertEqual(result.proposal.peer, 'B' if verb == 'give' else '')
+            self.assertEqual(result.proposal.target, EAST if verb == 'pick' else None)
+
+    def test_present_danger_overrides_fatigue_without_overriding_veto(self):
+        v = View(5, HERE, ((HERE, '!'), (EAST, '.'), (WEST, '!')), ())
+        b = Body('A', HERE, 0, 12)
+        flee = exp.incline(Archive('A'), b, Mind(), v)
+        self.assertEqual((flee.goal, flee.proposal.verb, flee.proposal.target),
+                         ('shelter', 'move', EAST))
+        self.assertEqual(flee.emotion, '警觉')
+        blocked = exp.incline(Archive('A'), b, Mind(veto=('move',)), v)
+        self.assertEqual((blocked.goal, blocked.proposal.verb), ('shelter', 'wait'))
+
+    def test_unexpected_setback_briefly_dampens_unrelated_exploration(self):
+        b = Body('A', HERE, 1, 1)
+        v = View(5, HERE, ((HERE, '.'), (EAST, '.')), ())
+        surprise = Archive('A', (Episode(4, 'pick', WEST, '*', 'blocked', -1, 'picked'),))
+        predicted = Archive('A', (Episode(4, 'pick', WEST, '*', 'blocked', -1, 'blocked'),))
+        recent = exp.incline(surprise, b, Mind(), v)
+        familiar = exp.incline(predicted, b, Mind(), v)
+        faded = exp.incline(surprise, b, Mind(), replace(v, tick=9))
+        self.assertEqual((recent.emotion, recent.goal), ('戒备', 'rest'))
+        self.assertEqual((familiar.emotion, familiar.goal), ('平静', 'explore'))
+        self.assertEqual((faded.emotion, faded.goal), ('平静', 'explore'))
+        self.assertIn('余波', recent.recall[0])
+
+    def test_visible_but_distant_need_draws_attention_without_remote_action(self):
+        b = Body('A', HERE, 6, 0)
+        v = View(5, HERE, ((HERE, '.'), (WEST, '.'), (EAST, '.'), ((3, 1), '*')), ())
+        result = exp.incline(Archive('A'), b, Mind(), v)
+        self.assertEqual((result.goal, result.proposal.verb, result.proposal.target),
+                         ('food', 'move', EAST))
+        vetoed = exp.incline(Archive('A'), b, Mind(veto=('pick',)), v)
+        self.assertEqual(vetoed.goal, 'explore')
+        occupied = exp.incline(Archive('A'), b, Mind(), replace(v, occupied=(EAST,)))
+        self.assertNotEqual(occupied.proposal.target, EAST)
+
+    def test_cannot_use_foreign_unordered_or_future_evidence(self):
+        b = Body('A', HERE, 0, 0)
+        v = View(5, HERE, ((HERE, '.'), (WEST, '.')), ())
+        t = Episode(4, 'wait', HERE, '.', 'still', 0)
+        for a, m in ((Archive('B'), Mind()), (Archive('A', (t, t)), Mind()),
+                     (Archive('A', (replace(t, tick=5),)), Mind()),
+                     (Archive('A'), Mind(past=(Trace(5, WEST, 'move', 'moved'),)))):
+            with self.assertRaises(ValueError):
+                exp.incline(a, b, m, v)
+
+    def test_recognize_a_visible_counterexample_before_it_is_reachable(self):
+        old = Episode(1, 'pick', (3, 1), '*', 'blocked', -1, 'picked')
+        b = Body('A', HERE, 6, 1)
+        v = View(5, HERE, ((HERE, '.'), (EAST, '.'), ((3, 1), '*')), ())
+        result = exp.incline(Archive('A', (old,)), b, Mind(), v)
+        self.assertEqual(result.lessons, ('pick:blocked@3,1',))
+        self.assertTrue(any('blocked' in r for r in result.recall))
+        self.assertNotEqual(result.proposal.target, (3, 1))

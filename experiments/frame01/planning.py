@@ -1,0 +1,287 @@
+"""局部规划候选。手写接口示例（不启动）：
+
+    deliberate(Body('Q', (0, 0), 6, 0), Mind(),
+               View(2, (0, 0), (((1, 0), '*'),), ()), 'food', None, ())
+
+按步数、可见目标的乐观余程和受阻经历排序。每片最多新展开 SLICE 个节点，
+另核对有界旧树；Work 是本人在旧 tick 的未决尝试，不是动作许可。
+未决和放弃都没有计划，后者 work 为空。veto 只用于本拍。Choice.reason
+给出成功时的预期回执名；Trace 只够核对动作常识，不证明曾采纳哪条计划。
+
+局限：只看当前小视野，假设本人的前置步骤成功、占据不变，不模拟体力消耗、
+争抢或他人意向。限深和剪枝会漏解。社交只提议当拍，后续仍需本人重审。
+Mind、View、lessons 不带归属字段，必须由调用方保证同源。
+"""
+from dataclasses import dataclass, replace
+from frame import Body, Choice, Mind, Point, Tile, View, distance
+
+
+Path = tuple[Choice, ...]
+# 逻辑片、总展开数和深度都是工程假设（我定，无出处）。
+SLICE, LIMIT, DEPTH = 2, 24, 6
+WALK = ('.', '*', '=', '+')
+EXPECTED = (('move', 'moved'), ('eat', 'ate'), ('pick', 'picked'), ('drink', 'drank'),
+            ('cut', 'cut'), ('build', 'built'), ('rest', 'rested'), ('offer', 'offered'),
+            ('give', 'gave'), ('take', 'received'), ('wait', 'still'))
+
+
+def _step(verb, target=None, peer=''):
+    return Choice(verb, target, peer, dict(EXPECTED)[verb])
+
+
+@dataclass(frozen=True)
+class Work:
+    owner: str
+    tick: int
+    goal: str
+    origin: Point | None = None
+    frontier: tuple[Path, ...] = ()
+    expanded: tuple[Path, ...] = ()
+    tiles: tuple[Tile, ...] = ()
+    occupied: tuple[Point, ...] = ()
+    bag: tuple[str, ...] = ()
+    veto: tuple[str, ...] = ()
+    recent: tuple[Point, ...] = ()
+
+
+@dataclass(frozen=True)
+class Thought:
+    owner: str
+    tick: int
+    work: Work | None
+    plan: Path
+    veto: tuple[str, ...]
+    reason: str
+
+
+@dataclass(frozen=True)
+class _State:
+    at: Point
+    fruit: bool
+    wood: bool
+    opened: tuple[Point, ...] = ()
+    trail: tuple[Point, ...] = ()
+
+
+def _tile(w, point):
+    return next((t for p, t in w.tiles if p == point), None)
+
+
+def _point(p):
+    return type(p) is tuple and len(p) == 2 and all(type(n) is int and n >= 0 for n in p)
+
+
+def _options(w, s, p):
+    """只在假设成功的分支里增加材料、改变通路；不写入视野。"""
+    danger = _tile(w, s.at) == '!'
+    if p is None:
+        if not danger and w.goal == 'rest':
+            yield _step('rest'), s
+        if not danger and w.goal == 'food' and s.fruit:
+            yield _step('eat'), s
+        return
+    if p in w.occupied or distance(s.at, p) > 1:
+        return
+    tile = '.' if p in s.opened else _tile(w, p)
+    if p != s.at and p not in s.trail and tile in WALK:
+        yield _step('move', p), replace(s, at=p, trail=s.trail + (s.at,))
+    if danger:
+        return
+    if tile == '*' and w.goal == 'food' and not s.fruit:
+        yield _step('pick', p), replace(s, fruit=True)
+    if tile == '~' and w.goal == 'water':
+        yield _step('drink', p), s
+    if tile == 'T' and not s.wood:
+        yield _step('cut', p), replace(s, wood=True, opened=s.opened + (p,), trail=())
+    if tile == '~' and s.wood:
+        yield _step('build', p), replace(s, wood=False, opened=s.opened + (p,), trail=())
+
+
+def _done(w, path):
+    if not path:
+        return False
+    c = path[-1]
+    if w.goal == 'explore':
+        return c.verb == 'move' and c.target not in w.recent and c.target != w.origin
+    if w.goal == 'shelter':
+        return c.verb == 'move'
+    return c.verb in ('eat', 'drink', 'rest')  # _options 限定对应目标
+
+
+def _risk(c, at, lessons):
+    # 同地同动作的相反例相抵；一次净失败多算一步（我定，无出处）。
+    x, y = c.target or at
+    misses = lessons.count(f'{c.verb}:blocked@{x},{y}')
+    hits = lessons.count(f'{c.verb}:{c.reason}@{x},{y}')
+    return max(0, misses - hits)
+
+
+def _rank(w, path, s, lessons):
+    """先比已用步数加乐观余程，同分时离完成更近者先。"""
+    if _done(w, path):
+        left = 0
+    elif w.goal == 'food' and s.fruit:
+        left = 1
+    elif w.goal in ('food', 'water'):
+        target, cost = ('*', 2) if w.goal == 'food' else ('~', 1)
+        left = cost + min((max(0, distance(p, s.at) - 1) for p, t in w.tiles
+                           if t == target and p not in s.opened), default=DEPTH)
+    else:
+        left = 1
+    # 无目标动作只可能在路径末尾，事发地即该分支的终点。
+    return len(path) + left + sum(_risk(c, s.at, lessons) for c in path), left
+
+
+def _project(w, path):
+    """逐步核对旧路径，只查已选的目标；不得插入额外动作。"""
+    if len(path) > DEPTH:
+        return None
+    s = _State(w.origin, 'fruit' in w.bag, 'wood' in w.bag)
+    for i, action in enumerate(path):
+        if type(action) is not Choice or (action.target is not None and not _point(action.target)):
+            return None
+        if _done(w, path[:i]) or action.verb in w.veto:
+            return None
+        s = next((after for c, after in _options(w, s, action.target) if c == action), None)
+        if s is None:
+            return None
+    return s
+
+
+def _local(w, point):
+    return tuple((p, t, p in w.occupied) for p, t in w.tiles if distance(p, point) <= 1)
+
+
+def _resume(w, old, past):
+    """核对缓存路径；重开邻接条件改变的节点，独立分支仍可接续。"""
+    root = (((), _project(w, ())),)
+    if not old or old.goal != w.goal or old.origin is None:
+        return root, ()
+    # 每次展开至多四个邻格各两种操作，加原地操作。
+    if len(old.expanded) > LIMIT or len(old.frontier) > LIMIT * 10:
+        raise ValueError('未决树越界')
+    moved = old.origin != w.origin
+    if moved:
+        # 只在紧邻两拍间有本人移动记录时，才卸掉相符前缀；新起点也可另寻路。
+        last = past[-1] if past else None
+        if not (last and last.tick == old.tick == w.tick - 1 and last.at == w.origin
+                and last.action == 'move' and last.outcome == 'moved'
+                and distance(old.origin, w.origin) == 1):
+            return root, ()
+    queue = root if moved else ()
+    expanded = ()
+    for saved in old.expanded + old.frontier:
+        if moved and (len(saved) < 2 or saved[0] != _step('move', w.origin)):
+            continue
+        path = saved[1:] if moved else saved
+        s = _project(w, path)
+        if s is None:
+            continue
+        if (saved in old.expanded and not _done(w, path) and w.bag == old.bag
+                and w.veto == old.veto and _local(w, s.at) == _local(old, s.at)):
+            expanded += (path,)
+        else:
+            queue += ((path, s),)
+    return (queue, expanded) if queue else (root, ())
+
+
+def _possible(w):
+    if w.goal == 'food':
+        return 'eat' not in w.veto and ('fruit' in w.bag or
+                ('pick' not in w.veto and any(t == '*' for _, t in w.tiles)))
+    if w.goal == 'water':
+        return 'drink' not in w.veto and any(t == '~' for _, t in w.tiles)
+    if w.goal == 'rest':
+        return 'rest' not in w.veto
+    if w.goal == 'shelter':
+        return _tile(w, w.origin) == '!' and 'move' not in w.veto
+    return 'move' not in w.veto
+
+
+def _reflect(b, m, v, goal):
+    """Trace.at 是事后位置，不能用它杜撰受阻的目标格。"""
+    veto, note, offered = m.veto, '', ''
+    last = m.past[-1] if m.past else None
+    if last and last.tick == v.tick - 1:
+        expected = dict(EXPECTED).get(last.action)
+        if expected and last.outcome != expected:
+            note = f'{last.action} 预计 {expected}，实得 {last.outcome}；'
+            # 连续两次落空或一次协作落空，停提一拍（我定，无出处）。
+            prev = m.past[-2] if len(m.past) > 1 else None
+            repeat = (prev and prev.tick == last.tick - 1 and prev.action == last.action
+                      and prev.at == last.at and prev.outcome != expected)
+            if (repeat or last.action in ('offer', 'give', 'take')) and last.action != 'wait':
+                if not (goal == 'shelter' and last.action == 'move'):
+                    veto += (last.action,)
+        if last.action == 'offer' and last.outcome == 'offered':
+            offered = last.peer
+    # 一颗果子的恢复量取自 frame01 的规则；留给自己是工程取舍。
+    if 'fruit' in b.bag and b.hunger >= 7:
+        veto += ('give', 'offer')
+        note += '留果自用；'
+    if offered and (goal != 'social' or offered not in v.near or 'fruit' not in b.bag):
+        veto += ('give',)
+        note += '撤回交付意向；'
+    return tuple(dict.fromkeys(veto)), note, offered
+
+
+def _social(w, m, v, offered, lessons):
+    """仅提出本拍一个动作，不将双方同意或交付写入未来。"""
+    visible = tuple(sorted(k for k in v.near if k and k != w.owner))
+    if 'fruit' not in w.bag:
+        verb, peers = 'take', tuple(k for k in visible if k in m.inbox)
+    elif offered:
+        verb, peers = 'give', tuple(k for k in visible if k == offered)
+    else:
+        verb, peers = 'offer', visible
+    if not peers or verb in w.veto or _tile(w, w.origin) == '!':
+        return ()
+    c = _step(verb, peer=peers[0])
+    return () if _risk(c, w.origin, lessons) else (c,)
+
+
+def deliberate(b: Body, m: Mind, v: View, goal: str, prior: Work | None,
+               lessons: tuple[str, ...]) -> Thought:
+    if not b.key or b.at != v.at or b.health <= 0 or v.tick < 0:
+        raise ValueError('身体或视野无效')
+    points = tuple(p for p, _ in v.tiles)
+    if not all(_point(p) for p in (b.at, v.at) + points + v.occupied):
+        raise ValueError('非法位置')
+    if any(p in points[:i] for i, p in enumerate(points)):
+        raise ValueError('重复的视野格')
+    if any(not 0 <= t.tick < v.tick for t in m.past[-4:]):
+        raise ValueError('经历时刻无效')
+    if goal not in ('food', 'water', 'rest', 'social', 'explore', 'shelter'):
+        raise ValueError('未知目标')
+    if prior and (prior.owner != b.key or not 0 <= prior.tick < v.tick):
+        raise ValueError('非本人旧片')
+    veto, note, offered = _reflect(b, m, v, goal)
+    w = Work(b.key, v.tick, goal, b.at, (), (), tuple(sorted(v.tiles)),
+             tuple(sorted(v.occupied)), b.bag, veto, tuple(t.at for t in m.past[-4:]))
+    if goal == 'social':
+        plan = _social(w, m, v, offered, lessons)
+        why = '仅本拍提议，结果未知' if plan else '不提出交换'
+        return Thought(b.key, v.tick, None, plan, veto, note + why)
+    if not _possible(w):
+        return Thought(b.key, v.tick, None, (), veto, note + '缺少可行前提')
+    queue, expanded = _resume(w, prior, m.past)
+    stop = len(expanded) + SLICE
+    while queue:
+        queue = tuple(sorted(queue, key=lambda pair: _rank(w, *pair, lessons)))
+        path, s = queue[0]
+        if _done(w, path):
+            return Thought(b.key, v.tick, None, path, veto, note + '按步数与同地受阻代价选路')
+        if len(expanded) >= LIMIT:
+            break
+        if len(expanded) == stop:
+            work = replace(w, frontier=tuple(p for p, _ in queue), expanded=expanded)
+            return Thought(b.key, v.tick, work, (), veto, note + '未决')
+        queue = queue[1:]
+        expanded += (path,)
+        if len(path) < DEPTH:
+            for point in (None,) + tuple(p for p, _ in w.tiles):
+                for action, after in _options(w, s, point):
+                    child = path + (action,)
+                    if action.verb not in w.veto and child not in expanded and (child, after) not in queue:
+                        queue += ((child, after),)
+    return Thought(b.key, v.tick, None, (), veto, note + '搜索范围内未找到可行办法')
