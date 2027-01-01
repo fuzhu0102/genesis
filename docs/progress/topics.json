@@ -430,10 +430,11 @@
     "id": "E3",
     "title": "决定者的延续",
     "question": "一个读过全部档案的继任者，怎样和原来的人区分？",
-    "known": "现有反例表明同名、档案和发令权不足以证明接续。",
-    "open": "怎样用独立依据区分本人和继任者？",
+    "known": "同名、档案和发令权都能交给继任者。即使醒来后的回答也一样，仍缺少谁承接了未完成判断的证据。",
+    "open": "什么独立证据能把原决定者的延续和接替者读档区分开？",
     "state": "open",
     "sources": [
+      "research/b02/sleep.md",
       "docs/decisions/index.md",
       "docs/continuity/decision-path.md"
     ],
@@ -447,10 +448,11 @@
     "id": "E4",
     "title": "能力改变",
     "question": "能力升级后，原来的经历还能影响自己的选择吗？",
-    "known": "逐项改变能力是工作设想，但首次识别和接续没有完整方案。",
+    "known": "估算屋顶用料和替乙删掉可行选项是两件事。逐项更换能力时，要检查乙还能否反驳建议、撤回或继续考虑。",
     "open": "如何证明新能力仍由原决定者使用并接收后果？",
     "state": "open",
     "sources": [
+      "research/b02/sleep.md",
       "docs/decisions/index.md",
       "docs/continuity/decision-path.md"
     ],
@@ -468,6 +470,7 @@
     "open": "中断或更正后，怎样保证各方共同历史一致？",
     "state": "open",
     "sources": [
+      "research/b02/sleep.md",
       "docs/continuity/world-cases.md",
       "docs/continuity/reconsideration.md",
       "docs/decisions/index.md",
