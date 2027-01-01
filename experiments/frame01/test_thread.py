@@ -19,6 +19,8 @@ class ThreadTests(unittest.TestCase):
         import json, sqlite3, tempfile
         from boundary import Journal
         from continuity import Record, Thread
+        from agenda import Question
+        self.assertIn('tasks', Thread.__dataclass_fields__)
         b = Body('A', (0, 0), 5, 0)
         far = Body('C', (5, 0), 0, 0)
         rows = ('.T*...',)
@@ -33,10 +35,11 @@ class ThreadTests(unittest.TestCase):
             thought = Thought(k, 0, work, (), (), '待定')
             consent = Authority(k, 0, 'impulse', (order,), False, 'available now')
             motion = Motion(k, 0, order, Skill(k, (order,), order, 0, 0), 'approved')
-            log = Record(view, urge, goal, (), thought, consent, motion, 'still')
-            archive = Archive(k, (Episode(0, 'wait', body.at, '.', 'still', 0, 'still'),))
-            return Person(body, Mind(past=(Trace(0, body.at, 'wait', 'still'),)),
-                          Thread(archive, Skill(k, last_tick=0), log))
+            log = Record(view, urge, goal, (), thought, consent, motion, 'still', Question(goal, (), 'review'))
+            archive = Archive(k, (Episode(0, 'wait', body.at, '.', 'still', 0, 'still',
+                                          context=(False, False, k == 'A', False), goal=goal),))
+            return Person(body, Mind(past=(Trace(0, body.at, 'wait', 'still', expected='still'),)),
+                          Thread(archive, Skill(k, last_tick=0), log, (work,) if work else ()))
         tiles = (((0, 0), '.'), ((1, 0), 'T'), ((2, 0), '*'))
         w = Work('A', 0, 'food', b.at, ((Choice('cut', (1, 0), reason='cut'),),), ((),), tiles)
         a = handwritten(b, tiles, 'food', w)
@@ -45,7 +48,9 @@ class ThreadTests(unittest.TestCase):
             path = Path(d) / 'inert.db'
             with Journal(path, start) as j:
                 r = a.thread.record
-                for bad in (None, c.thread, replace(a.thread, record=replace(r, permission=replace(
+                for bad in (None, c.thread, replace(a.thread, tasks=()),
+                            replace(a.thread, tasks=(replace(w, owner='C'),)),
+                            replace(a.thread, record=replace(r, permission=replace(
                         r.permission, grant=(Choice('eat'),)))), replace(a.thread, record=replace(
                             r, thought=replace(r.thought, work=replace(w, owner='C')))),
                             replace(a.thread, archive=Archive('A'))):

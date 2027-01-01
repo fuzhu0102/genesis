@@ -205,22 +205,28 @@ class StaticIntegration(unittest.TestCase):
         calls = [ast.unparse(n.func) for n in sorted(ast.walk(fn), key=lambda n: getattr(n, 'lineno', 0))
                  if isinstance(n, ast.Call)]
         self.assertEqual(calls, ['PermissionError', 'type', 'ValueError', 'Journal', 'range',
-            'stop.checkpoint', 'roster', 'prior_for', 'sense', 'incline', 'retrieve', 'deliberate',
-            'Ballot', 'resolve', 'dispatch', 'anticipate', 'Record', 'settle', 'people.append',
+            'stop.checkpoint', 'roster', 'prior_for', 'sense', 'incline', 'consider', 'next', 'retrieve', 'deliberate',
+            'retain', 'Ballot', 'resolve', 'dispatch', 'Resistance', 'anticipate', 'Record', 'settle', 'people.append',
             'remember', 'confirm', 'Trace', 'replace', 'Thread', 'people.append', 'Person',
             'Scene', 'tuple', 'book.append', 'summary'])
         code = ast.unparse(fn)
         for edge in ('current = initial', 'for key in roster(current):', 'p = owners[key]',
                      'view = sense(current, key)', 'old = prior_for(p, current.tick)',
                      'urge = incline(old.archive, p.body, p.mind, view)',
+                     'review = consider(p.body, p.mind, view, urge, old.tasks, commitment, old.resistance, old.archive)',
+                     'work = next((t for t in old.tasks if t.goal == considered), None)',
+                     'vote = Ballot(key, current.tick, urge.goal, urge.proposal, idea.plan, urge.veto, idea.work is not None, considered, idea.veto, review)',
+                     'considered = review.goal', 'tasks = retain(old.tasks, considered, idea.work)',
                      'cues = retrieve(considered, urge.lessons[::-1])',
                      'idea = deliberate(p.body, p.mind, view, considered, work, cues)',
                      'permit = resolve(key, current.tick, p.mind.veto, commitment, old.skill.remaining, vote)',
                      'motion = dispatch(p.body, p.mind, view, old.skill, permit.grant, permit.stop)',
                      'orders[key] = motion.order', 'changes = settle(current, orders)',
-                     'old, record = prepared[key]', 'effect = changes.effects[key]',
-                     'archive = remember(old.archive, p.body, record.view, orders[key], effect, record.expected)',
-                     'confirm(record.motion.skill, effect)', 'thread = Thread(archive, skill, record)',
+                     'old, record, tasks, resistance = prepared[key]', 'effect = changes.effects[key]',
+                     "aim = record.impulse.goal if record.permission.source == 'impulse' else record.considered",
+                     "archive = remember(old.archive, p.body, record.view, orders[key], effect, record.expected, aim if record.motion.reason == 'approved' else '')",
+                     'confirm(record.motion.skill, effect)', 'thread = Thread(archive, skill, record, tasks, resistance)',
+                     'Trace(current.tick, effect.body.at, orders[key].verb, effect.outcome, orders[key].peer, record.expected)',
                      'people.append(Person(effect.body, memory, thread))', 'following = Scene(',
                      'book.append(current, following, orders, changes.effects)',
                      'current = following'):
@@ -229,7 +235,7 @@ class StaticIntegration(unittest.TestCase):
 
     def test_no_other_callers(self):
         stages = {'sense', 'choose', 'settle', 'revise', 'incline', 'remember', 'dispatch',
-                  'resolve', 'deliberate', 'anticipate', 'retrieve', 'confirm'}
+                  'resolve', 'deliberate', 'anticipate', 'retrieve', 'confirm', 'consider', 'retain'}
         for path in HERE.glob('*.py'):
             tree = ast.parse(path.read_text(encoding='utf-8'))
             for node in ast.walk(tree):

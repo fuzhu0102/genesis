@@ -78,10 +78,10 @@ class Planning(unittest.TestCase):
         t = deliberate(replace(BODY, thirst=7, bag=('fruit',)), Mind(), v, 'water', prior, ())
         self.assertEqual(t.plan, (GO, Choice('drink', FAR, reason='drank')))
 
-    def test_danger_allows_escape_not_entering_fire_or_resting_in_it(self):
+    def test_danger_does_not_replace_the_question(self):
         from planning import deliberate
         tiles = ((HERE, '!'), ((0, 1), '!'), (EAST, '='))
-        for goal, expected in [('shelter', (GO,)), ('rest', (GO, Choice('rest', reason='rested')))]:
+        for goal, expected in [('shelter', (GO,)), ('rest', (Choice('rest', reason='rested'),))]:
             t = deliberate(BODY, Mind(), View(6, HERE, tiles, ()), goal, None, ())
             self.assertEqual(t.plan, expected)
         t = deliberate(BODY, Mind(), View(6, HERE, tiles, (), (EAST,)), 'shelter', None, ())
@@ -144,6 +144,21 @@ class Planning(unittest.TestCase):
         t = deliberate(BODY, Mind(), View(3, HERE, tiles, ()), 'food', old, ('pick:blocked@2,0',))
         self.assertEqual(t.plan, (north, Choice('pick', q, reason='picked'), EAT))
 
+    def test_forecast_is_not_the_same_as_success(self):
+        from planning import deliberate
+        self.assertIn('expected', Trace.__dataclass_fields__)
+        past = (Trace(2, HERE, 'drink', 'blocked', expected='drank'),
+                Trace(3, HERE, 'drink', 'blocked', expected='blocked'))
+        v = View(4, HERE, ((HERE, '.'), (EAST, '~')), ())
+        thought = deliberate(BODY, Mind(past=past), v, 'water', None, ())
+        self.assertIn('预料之内', thought.reason)
+        self.assertNotIn('预计 drank', thought.reason)
+        self.assertIn('drink', thought.veto)
+        good = replace(past[-1], outcome='drank')
+        other = deliberate(BODY, Mind(past=(good,)), v, 'water', None, ())
+        self.assertIn('预计 blocked，实得 drank', other.reason)
+        self.assertNotIn('drink', other.veto)
+
     def test_compare_own_prediction_to_trace_not_a_guessed_target(self):
         from planning import deliberate
         m = Mind(past=(Trace(2, HERE, 'pick', 'blocked'), Trace(3, HERE, 'pick', 'blocked')))
@@ -164,10 +179,12 @@ class Planning(unittest.TestCase):
         for past, verb in [((), 'offer'), ((replace(offer, tick=1),), 'offer'), ((offer,), 'give')]:
             t = deliberate(b, Mind(past=past), v, 'social', None, ())
             self.assertEqual(tuple((c.verb, c.peer) for c in t.plan), ((verb, 'Z'),))
-        for body, veto in [(replace(b, hunger=10), ()), (b, ('give',))]:
-            t = deliberate(body, Mind(past=(offer,), veto=veto), v, 'social', None, ())
-            self.assertFalse(t.plan)
-            self.assertIn('give', t.veto)
+        hungry = replace(b, hunger=10)
+        willing = deliberate(hungry, Mind(past=(offer,)), v, 'social', None, ())
+        self.assertEqual(willing.plan, (Choice('give', peer='Z', reason='gave'),))
+        t = deliberate(hungry, Mind(past=(offer,), veto=('give',)), v, 'social', None, ())
+        self.assertFalse(t.plan)
+        self.assertIn('give', t.veto)
         t = deliberate(b, Mind(past=(offer,)), v, 'food', None, ())
         self.assertEqual(t.plan, (EAT,))
         self.assertIn('give', t.veto)

@@ -73,11 +73,10 @@ def _point(p):
 
 def _options(w, s, p):
     """只在假设成功的分支里增加材料、改变通路；不写入视野。"""
-    danger = _tile(w, s.at) == '!'
     if p is None:
-        if not danger and w.goal == 'rest':
+        if w.goal == 'rest':
             yield _step('rest'), s
-        if not danger and w.goal == 'food' and s.fruit:
+        if w.goal == 'food' and s.fruit:
             yield _step('eat'), s
         return
     if p in w.occupied or distance(s.at, p) > 1:
@@ -85,8 +84,6 @@ def _options(w, s, p):
     tile = '.' if p in s.opened else _tile(w, p)
     if p != s.at and p not in s.trail and tile in WALK:
         yield _step('move', p), replace(s, at=p, trail=s.trail + (s.at,))
-    if danger:
-        return
     if tile == '*' and w.goal == 'food' and not s.fruit:
         yield _step('pick', p), replace(s, fruit=True)
     if tile == '~' and w.goal == 'water':
@@ -203,22 +200,22 @@ def _reflect(b, m, v, goal):
     veto, note, offered = m.veto, '', ''
     last = m.past[-1] if m.past else None
     if last and last.tick == v.tick - 1:
-        expected = dict(EXPECTED).get(last.action)
-        if expected and last.outcome != expected:
-            note = f'{last.action} 预计 {expected}，实得 {last.outcome}；'
+        success = dict(EXPECTED).get(last.action)
+        if last.expected and last.outcome != last.expected:
+            note = f'{last.action} 预计 {last.expected}，实得 {last.outcome}；'
+        elif last.outcome == 'blocked':
+            note = ('受阻，预料之内；' if last.expected else
+                    f'{last.action} 未达到 {success}，实得 blocked，原预测未知；')
+        if last.outcome == 'blocked':
             # 连续两次落空或一次协作落空，停提一拍（我定，无出处）。
             prev = m.past[-2] if len(m.past) > 1 else None
             repeat = (prev and prev.tick == last.tick - 1 and prev.action == last.action
-                      and prev.at == last.at and prev.outcome != expected)
+                      and prev.at == last.at and prev.outcome == 'blocked')
             if (repeat or last.action in ('offer', 'give', 'take')) and last.action != 'wait':
                 if not (goal == 'shelter' and last.action == 'move'):
                     veto += (last.action,)
         if last.action == 'offer' and last.outcome == 'offered':
             offered = last.peer
-    # 一颗果子的恢复量取自 frame01 的规则；留给自己是工程取舍。
-    if 'fruit' in b.bag and b.hunger >= 7:
-        veto += ('give', 'offer')
-        note += '留果自用；'
     if offered and (goal != 'social' or offered not in v.near or 'fruit' not in b.bag):
         veto += ('give',)
         note += '撤回交付意向；'
@@ -234,7 +231,7 @@ def _social(w, m, v, offered, lessons):
         verb, peers = 'give', tuple(k for k in visible if k == offered)
     else:
         verb, peers = 'offer', visible
-    if not peers or verb in w.veto or _tile(w, w.origin) == '!':
+    if not peers or verb in w.veto:
         return ()
     c = _step(verb, peer=peers[0])
     return () if _risk(c, w.origin, lessons) else (c,)

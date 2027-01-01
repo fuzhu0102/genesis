@@ -80,6 +80,22 @@ class Control(TestCase):
             vote = Ballot('N', 5, 'social', proposal, (alternative,), (), False)
             self.assertEqual(resolve('N', 5, (), '', (), vote).grant, (proposal,))
 
+    def test_current_counterproposal_can_win_but_not_borrow_a_gift(self):
+        from control import Ballot, resolve
+        self.assertIn('review', Ballot.__dataclass_fields__)
+        from agenda import Question
+        urgent = Question('water', (), 'near dehydration')
+        plan = (Choice('drink', (1, 0)),)
+        hand = Ballot('A', 6, 'rest', Choice('rest'), plan, (), False, 'water', (), urgent)
+        self.assertEqual(resolve('A', 6, (), '', (), hand).grant, plan)
+        from dataclasses import replace
+        denial = replace(hand, plan=(), pending=True, review=Question('water', ('rest',), 'conflict'))
+        self.assertTrue(resolve('A', 6, (), '', (), denial).stop)
+        stale = replace(hand, review=Question('food', (), 'different concern'))
+        self.assertEqual(resolve('A', 6, (), '', (), stale).grant, (Choice('rest'),))
+        transfer = replace(hand, plan=(Choice('give', peer='B'),))
+        self.assertEqual(resolve('A', 6, (), '', (), transfer).grant, (Choice('rest'),))
+
     def test_fresh_objection_overrides_previous_path(self):
         from control import Ballot, resolve
         plan = (Choice('rest'),)

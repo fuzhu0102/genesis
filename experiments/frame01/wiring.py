@@ -1,6 +1,7 @@
 # Static review only. No CLI, environment override or external decision provider.
 from dataclasses import replace
 from association import retrieve
+from agenda import Resistance, consider, retain
 from boundary import Journal, Stop, TRIAL_PATH, roster, summary
 from continuity import Record, Thread, prior_for
 from control import Ballot, resolve
@@ -27,20 +28,23 @@ def trial(initial: Scene, limit: int, stop: Stop) -> dict[str, int]:
                 old = prior_for(p, current.tick)
                 view = sense(current, key)
                 urge = incline(old.archive, p.body, p.mind, view)
-                commitment = old.record.impulse.goal if old.record else ''
-                work = old.record.thought.work if old.record else None
-                # One outstanding slice may finish after attention shifts. Its result
-                # remains observable but cannot order the body or veto a new goal.
-                considered = work.goal if work and commitment == work.goal else urge.goal
+                commitment = old.record.considered if old.skill.remaining else ''
+                review = consider(p.body, p.mind, view, urge, old.tasks, commitment, old.resistance, old.archive)
+                considered = review.goal
+                work = next((t for t in old.tasks if t.goal == considered), None)
                 cues = retrieve(considered, urge.lessons[::-1])
                 idea = deliberate(p.body, p.mind, view, considered, work, cues)
+                tasks = retain(old.tasks, considered, idea.work)
                 vote = Ballot(key, current.tick, urge.goal, urge.proposal, idea.plan,
-                              urge.veto, idea.work is not None, considered, idea.veto)
+                              urge.veto, idea.work is not None, considered, idea.veto, review)
                 permit = resolve(key, current.tick, p.mind.veto, commitment, old.skill.remaining, vote)
                 motion = dispatch(p.body, p.mind, view, old.skill, permit.grant, permit.stop)
+                path = old.skill.remaining if permit.grant is None else permit.grant
+                resistance = (Resistance(key, current.tick, path[0], motion.reason)
+                              if path and motion.reason != 'approved' else None)
                 expected = anticipate(old.archive, view, motion.order)
-                record = Record(view, urge, considered, cues, idea, permit, motion, expected)
-                prepared[key] = old, record
+                record = Record(view, urge, considered, cues, idea, permit, motion, expected, review)
+                prepared[key] = old, record, tasks, resistance
                 orders[key] = motion.order
             changes = settle(current, orders)
             people = []
@@ -49,14 +53,17 @@ def trial(initial: Scene, limit: int, stop: Stop) -> dict[str, int]:
                 if not p.body.health:
                     people.append(p)
                     continue
-                old, record = prepared[key]
+                old, record, tasks, resistance = prepared[key]
                 effect = changes.effects[key]
-                archive = remember(old.archive, p.body, record.view, orders[key], effect, record.expected)
+                aim = record.impulse.goal if record.permission.source == 'impulse' else record.considered
+                archive = remember(old.archive, p.body, record.view, orders[key], effect, record.expected,
+                                   aim if record.motion.reason == 'approved' else '')
                 skill = (confirm(record.motion.skill, effect) if record.motion.skill.pending is not None
                          else record.motion.skill)
-                trace = Trace(current.tick, effect.body.at, orders[key].verb, effect.outcome, orders[key].peer)
+                trace = Trace(current.tick, effect.body.at, orders[key].verb, effect.outcome,
+                              orders[key].peer, record.expected)
                 memory = replace(p.mind, past=(*p.mind.past[-3:], trace), inbox=effect.heard)
-                thread = Thread(archive, skill, record)
+                thread = Thread(archive, skill, record, tasks, resistance)
                 people.append(Person(effect.body, memory, thread))
             following = Scene(current.tick + 1, changes.rows, tuple(people))
             book.append(current, following, orders, changes.effects)

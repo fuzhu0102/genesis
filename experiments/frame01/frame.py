@@ -23,6 +23,7 @@ class Trace:
     action: str
     outcome: str
     peer: str = ''
+    expected: str = ''
 
 
 @dataclass(frozen=True)

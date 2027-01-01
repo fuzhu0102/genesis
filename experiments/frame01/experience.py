@@ -1,16 +1,17 @@
 """本人局部的情景记忆和一步提议；两个入口独立，均不发令。
 
 remember 取动作前的身体、视野和同拍回执。近四条保留细节，更早的只保留
-按动作、地形、交互对象分组的净值（最近十六组，每组四次），不还原遗漏事实。
+按动作、地形、交互对象分组的得失、情境和身体变化（最近十六组，每组四次）。
 incline 按当前线索重估候选。lessons 是亲历短句（新到旧），recall 区分
 亲历、类比、概括及短时余波。veto 只对本拍有效；give/take 仍需本人当下批准。
 
-局限：身体同期变化不等于动作的因果效果；相似地形可能误导，延迟后果无从归因。
+局限：同期变化和短时后续得失都不证明因果；类比可能误导。
 注意、情绪为候选取舍和活跃记忆的可查标签，不是主观体验证据。
 容量、折算、时长和打分均为工程临时假设（我定，无出处），不训练参数。
 """
 from dataclasses import dataclass
 from itertools import pairwise
+from fractions import Fraction
 
 from effects import Effect
 from frame import Body, Choice, Mind, Point, View, distance
@@ -26,6 +27,9 @@ class Episode:
     relief: int
     expected: str = ''
     peer: str = ''
+    context: tuple[bool, ...] = ()
+    goal: str = ''
+    changes: tuple[int, int, int, int] = (0, 0, 0, 0)
 
     @property
     def value(self) -> int:
@@ -39,6 +43,8 @@ class Gist:
     tile: str
     peer: str
     values: tuple[int, ...]
+    contexts: tuple[tuple[bool, ...], ...] = ()
+    effects: tuple[tuple[str, tuple[int, int, int, int]], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -78,7 +84,11 @@ def anticipate(a: Archive, v: View, order: Choice) -> str:
     return max(cases, key=lambda t: (t.at == point, t.tick)).outcome
 
 
-def remember(a: Archive, b: Body, v: View, order: Choice, e: Effect, expected: str) -> Archive:
+def _context(b, v):
+    return bool(v.near), bool(b.tired), bool(b.hunger), bool(b.thirst)
+
+
+def remember(a: Archive, b: Body, v: View, order: Choice, e: Effect, expected: str, goal='') -> Archive:
     _check(a, b, v)
     outcomes = {'move': 'moved', 'pick': 'picked', 'cut': 'cut', 'build': 'built',
                 'drink': 'drank', 'eat': 'ate', 'rest': 'rested', 'wait': 'still',
@@ -100,14 +110,18 @@ def remember(a: Archive, b: Body, v: View, order: Choice, e: Effect, expected: s
              - min(after.hunger, 7 * b.bag.count('fruit')))
     relief = (b.hunger - after.hunger + b.thirst - after.thirst + b.tired - after.tired
               + 8 * (after.health - b.health) + stock)
-    event = Episode(v.tick, order.verb, at, tile, e.outcome, relief, expected, order.peer)
+    delta = (b.hunger - after.hunger, b.thirst - after.thirst, b.tired - after.tired, after.health - b.health)
+    event = Episode(v.tick, order.verb, at, tile, e.outcome, relief, expected, order.peer, _context(b, v), goal, delta)
     episodes = (*a.episodes, event)
     gists = a.gists
     for old in episodes[:-4]:
         key = old.verb, old.tile, old.peer
-        values = next((g.values for g in gists if (g.verb, g.tile, g.peer) == key), ())
+        group = next((g for g in gists if (g.verb, g.tile, g.peer) == key), Gist(*key, ()))
+        contexts = (*(group.contexts or ((),) * len(group.values))[-3:], old.context)
+        effects = (*group.effects[-3:], (old.goal, old.changes))
         others = tuple(g for g in gists if (g.verb, g.tile, g.peer) != key)
-        gists = (*others[-15:], Gist(*key, (*values[-3:], old.value)))
+        gists = (*others[-15:], Gist(*key, (*group.values[-3:], _return(old, a.episodes)),
+                                     contexts if any(contexts) else (), effects if any(g for g, _ in effects) else ()))
     return Archive(a.owner, episodes[-4:], gists)
 
 
@@ -122,6 +136,7 @@ class Impulse:
     attention: str
     emotion: str
     recall: tuple[str, ...] = ()
+    alternatives: tuple[str, ...] = ()
 
 
 def _options(b: Body, m: Mind, v: View):
@@ -130,7 +145,6 @@ def _options(b: Body, m: Mind, v: View):
     if (b.at, '!') in v.tiles:
         for at in steps:
             yield 'shelter', Choice('move', at, score=8)
-        return
     if b.tired:
         yield 'rest', Choice('rest', score=b.tired)
     if b.hunger and 'fruit' in b.bag:
@@ -143,7 +157,7 @@ def _options(b: Body, m: Mind, v: View):
                   and last.action == 'offer' and last.outcome == 'offered')
         if 'fruit' in b.bag:
             # 上次表态只改变可提议的动作，本次仍要与自用竞争；提议不算批准。
-            yield 'social', Choice('give' if recent else 'offer', peer=peer, score=3 - b.hunger)
+            yield 'social', Choice('give' if recent else 'offer', peer=peer, score=3)
         if 'fruit' not in b.bag and peer in m.inbox:
             yield 'social', Choice('take', peer=peer, score=b.hunger)
     for at, tile in sorted(v.tiles):
@@ -168,25 +182,63 @@ def _lesson(t: Episode) -> str:
     return f'{t.verb}:{t.outcome}@{t.at[0]},{t.at[1]}'
 
 
-def _associate(a: Archive, c: Choice, at: Point, tile: str):
+def _return(t: Episode, episodes: tuple[Episode, ...]):
+    # Empirical discounted return from this person's own contiguous observations.
+    # Never infer the missing portion of a history. No bonus for any verb.
+    result = t.value
+    for lag in range(1, 4):
+        following = next((e for e in episodes if e.tick == t.tick + lag), None)
+        if not following:
+            break
+        result += int(following.relief / (2 ** lag))
+    return result
+
+
+def _contrast(samples, context):
+    # Choose the most informative observed contrast, not a predefined cause.
+    # Ambiguous or one-sided observations support no distinction.
+    contrasts = []
+    for i, name in enumerate(('近邻', '疲劳', '饥饿', '口渴')):
+        groups = [[value for x, value in samples if x and x[i] == side] for side in (False, True)]
+        if not all(groups):
+            continue
+        lo, hi = (Fraction(sum(g), len(g)) for g in groups)
+        if lo != hi:
+            contrasts.append((abs(hi - lo), i, name))
+    contrasts.sort(reverse=True)
+    if not contrasts or len(contrasts) > 1 and contrasts[0][0] == contrasts[1][0]:
+        return None, ''
+    _, axis, name = contrasts[0]
+    return axis, f'{name}={context[axis]}，按个人经历区分，未证实因果'
+
+
+def _associate(a: Archive, c: Choice, at: Point, tile: str, context):
     key = c.verb, tile, c.peer
     cue = f'{c.verb}/{tile}/{c.peer or at}'
     total = count = 0
     evidence, events = [], []
-    for t in reversed(a.episodes):
-        if (t.verb, t.tile, t.peer) != key:
+    recent = [(t, _return(t, a.episodes)) for t in reversed(a.episodes) if (t.verb, t.tile, t.peer) == key]
+    pooled = [(x, y) for g in a.gists if (g.verb, g.tile, g.peer) == key
+              for x, y in zip(g.contexts or ((),) * len(g.values), g.values, strict=True)]
+    axis, reason = _contrast([(t.context, value) for t, value in recent] + pooled, context)
+    if reason:
+        evidence.append(f'{cue} {reason}')
+    for t, revised in recent:
+        if axis is not None and (not t.context or t.context[axis] != context[axis]):
             continue
         exact = t.at == at
-        total += t.value * (2 if exact else 1)
+        total += revised * (2 if exact else 1)
         count += 1
         events.append(t)
         source = '亲历' if exact else '类比'
         evidence.append(f'{cue} ← {source}#{t.tick} {_lesson(t)} 预期{t.expected or "未知"} 值{t.value:+d}')
-    for g in a.gists:
-        if (g.verb, g.tile, g.peer) == key:
-            total += sum(g.values)
-            count += len(g.values)
-            evidence.append(f'{cue} ← 概括 同类{len(g.values)}次 合计{sum(g.values):+d}')
+        if revised != t.value:
+            evidence.append(f'后续#{t.tick} 当时{t.value:+d} 现估{revised:+d}，未证实因果')
+    values = [y for x, y in pooled if axis is None or (x and x[axis] == context[axis])]
+    if values:
+        total += sum(values)
+        count += len(values)
+        evidence.append(f'{cue} ← 概括 同类{len(values)}次 合计{sum(values):+d}')
     # 同地点的细节按原值、异地类比和概括折半，均值对称取整并限幅。
     magnitude = min(6, (abs(total) + count) // (2 * count)) if count else 0
     return (-magnitude if total < 0 else magnitude), events, evidence
@@ -210,9 +262,14 @@ def incline(a: Archive, b: Body, m: Mind, v: View) -> Impulse:
                 recall.append(f'余波#{t.tick} {_lesson(t)} 预期{t.expected} 探索{carry:+d}')
             break
     tone = carry
+    alternatives, assessed = {}, set()
     for aim, c in _options(b, m, v):
         at = c.target or b.at
-        bias, events, evidence = _associate(a, c, at, _tile(v, at))
+        kind = _tile(v, at)
+        assessed.add((c.verb, kind, c.peer))
+        if c.verb not in m.veto:
+            alternatives[aim] = None
+        bias, events, evidence = _associate(a, c, at, kind, _context(b, v))
         retrieved.extend(events)
         recall.extend(evidence)
         if c.verb == 'take':
@@ -244,7 +301,7 @@ def incline(a: Archive, b: Body, m: Mind, v: View) -> Impulse:
         emotion = '警觉'
     # 远处旧址已进入视野时可提醒规划，即使尚不能在那一格动手。
     for t in reversed(a.episodes):
-        if not t.peer and t not in retrieved and (t.at, t.tile) in v.tiles:
+        if not t.peer and (t.verb, t.tile, t.peer) not in assessed and (t.at, t.tile) in v.tiles:
             retrieved.append(t)
             recall.append(f'旧址#{t.tick} {_lesson(t)} 地形{t.tile}')
     lessons = tuple(_lesson(t) for t in reversed(a.episodes) if t in retrieved)
@@ -252,4 +309,4 @@ def incline(a: Archive, b: Body, m: Mind, v: View) -> Impulse:
     veto = m.veto
     if invitations and max(invitations) <= 0 and 'take' not in veto:
         veto = (*veto, 'take')
-    return Impulse(b.key, v.tick, goal, best, veto, lessons, attention, emotion, tuple(recall))
+    return Impulse(b.key, v.tick, goal, best, veto, lessons, attention, emotion, tuple(recall), tuple(alternatives))

@@ -19,6 +19,19 @@ WEST = (0, 1)
 
 
 class RememberTests(unittest.TestCase):
+    def test_personal_outcome_survives_loss_of_place_and_tick(self):
+        self.assertIn('effects', exp.Gist.__dataclass_fields__)
+        first = Episode(1, 'rest', WEST, '.', 'rested', 4, goal='rest', changes=(0, 0, 4, 0))
+        recent = tuple(Episode(i, 'wait', HERE, '.', 'still', 0) for i in (2, 3, 4))
+        b = Body('A', HERE, 0, 0, thirst=1)
+        order = Choice('wait')
+        saved = remember(Archive('A', (first, *recent)), b, View(5, HERE, ((HERE, '.'),), ()), order,
+                         Effect(replace(b, thirst=2), 'still', 5, order), 'still')
+        group, = saved.gists
+        self.assertEqual(group.effects, (('rest', (0, 0, 4, 0)),))
+        self.assertNotIn('at', asdict(group))
+        self.assertNotIn('tick', asdict(group))
+
     def test_same_receipt_label_can_relieve_or_aggravate_discomfort(self):
         order = Choice('drink', EAST)
         view = View(4, HERE, ((HERE, '.'), (EAST, '~')), ())
@@ -30,6 +43,7 @@ class RememberTests(unittest.TestCase):
             self.assertEqual((event.tick, event.at, event.tile, event.verb, event.outcome),
                              (4, EAST, '~', 'drink', 'drank'))
             self.assertGreater(event.value * sign, 0)
+            self.assertEqual(event.changes, (0, thirst, -1, 0))
             json.dumps(asdict(saved), allow_nan=False)
 
     def test_surprise_amplifies_actual_gain_not_predicted_result(self):
@@ -69,6 +83,18 @@ class RememberTests(unittest.TestCase):
         contrary = replace(unrelated, tick=3, peer='B')
         self.assertEqual(exp.anticipate(Archive('A', (missed, contrary)), v, c), 'received')
 
+    def test_consolidation_retains_delayed_value_not_invented_detail(self):
+        a = Archive('A', (Episode(1, 'give', HERE, '.', 'gave', -1, 'gave', 'B'),
+                          Episode(2, 'drink', EAST, '~', 'drank', 7, 'drank'),
+                          Episode(3, 'wait', HERE, '.', 'still', 0),
+                          Episode(4, 'wait', HERE, '.', 'still', 0)))
+        b = Body('A', HERE, 0, 0)
+        order = Choice('wait')
+        saved = remember(a, b, View(5, HERE, ((HERE, '.'),), ()), order,
+                         Effect(b, 'still', 5, order), 'still')
+        self.assertGreater(saved.gists[0].values[0], 0)
+        self.assertNotIn('gave', json.dumps(asdict(saved)))
+
     def test_discard_exact_details_but_pool_similar_contexts(self):
         old = Episode(0, 'drink', EAST, '~', 'blocked', -1, 'drank')
         recent = (Episode(1, 'wait', HERE, '.', 'still', 0),
@@ -79,7 +105,8 @@ class RememberTests(unittest.TestCase):
         order = Choice('wait')
         v = View(4, HERE, ((HERE, '.'),), ())
         saved = remember(a, b, v, order, Effect(b, 'still', 4, order), '')
-        self.assertEqual(saved.episodes, (*recent, Episode(4, 'wait', HERE, '.', 'still', 0)))
+        self.assertEqual(saved.episodes, (*recent, Episode(4, 'wait', HERE, '.', 'still', 0,
+                                                          context=(False, False, True, False))))
         self.assertEqual(saved.gists, (exp.Gist('drink', '~', '', (4, -2)),))
         self.assertNotIn('blocked', json.dumps(asdict(saved)))
         self.assertEqual(a.episodes[0], old)
@@ -131,11 +158,53 @@ class ImpulseTests(unittest.TestCase):
         unseen = exp.incline(Archive('A'), b, Mind(past=(offered,)), replace(v, near=()))
         self.assertEqual(unseen.proposal.verb, 'wait')
 
+    def test_later_outcomes_change_value_without_rewriting_the_gift(self):
+        # The earlier exchange and current stimulus are identical. A later
+        # gain or injury, not a designer's reward for sharing, changes its value.
+        b = Body('A', HERE, 0, 1, ('fruit',))
+        v = View(7, HERE, ((HERE, '.'), (EAST, '.')), ('B',))
+        m = Mind(past=(Trace(6, HERE, 'offer', 'offered', 'B'),))
+        handover = Episode(2, 'give', HERE, '.', 'gave', -1, 'gave', 'B')
+        later = Episode(3, 'drink', WEST, '~', 'drank', 7, 'drank')
+        costly = Episode(3, 'wait', HERE, '.', 'still', -8, 'still')
+        favorable = exp.incline(Archive('A', (handover, later)), b, m, v)
+        adverse = exp.incline(Archive('A', (handover, costly)), b, m, v)
+        self.assertEqual(favorable.proposal.verb, 'give')
+        self.assertNotEqual(adverse.proposal.verb, 'give')
+        self.assertIn('后续', ' '.join(favorable.recall))
+        self.assertEqual(handover.value, -1)
+
+    def test_which_cue_matters_depends_on_personal_contrasts(self):
+        self.assertIn('context', Episode.__dataclass_fields__)
+        b = Body('A', HERE, 0, 2, thirst=2)
+        v = View(8, HERE, ((HERE, '.'), (EAST, '~')), ('B',))
+        # Four same-site observations, equal overall gains and losses. In
+        # one history crowding separates the outcomes; in another it does not.
+        def case(tick, crowd, tired, gain):
+            return Episode(tick, 'drink', EAST, '~', 'drank' if gain > 0 else 'blocked', gain,
+                           context=(crowd, tired, False, True))
+        crowd = Archive('A', (case(0, False, False, 4), case(2, False, True, 4),
+                              case(4, True, False, -2), case(6, True, True, -2)))
+        fatigue = Archive('A', (case(0, False, False, -2), case(2, False, True, 4),
+                                case(4, True, False, -2), case(6, True, True, 4)))
+        avoid = exp.incline(crowd, b, Mind(), v)
+        seek = exp.incline(fatigue, b, Mind(), v)
+        alone = exp.incline(crowd, b, Mind(), replace(v, near=()))
+        self.assertEqual((avoid.goal, seek.goal, alone.goal), ('rest', 'water', 'water'))
+        self.assertIn('近邻', ' '.join(avoid.recall))
+        self.assertIn('疲劳', ' '.join(seek.recall))
+        self.assertEqual(avoid.lessons, ('drink:blocked@2,1',)*2)
+        pool = exp.Gist('drink', '~', '', (4, 4, -2, -2), tuple(t.context for t in crowd.episodes))
+        inferred = exp.incline(Archive('A', (), (pool,)), b, Mind(), v)
+        self.assertEqual(inferred.goal, 'rest')
+        self.assertIn('近邻', ' '.join(inferred.recall))
+        self.assertFalse(inferred.lessons)
+
     def test_reject_specific_invitation_not_every_visible_peer(self):
         b = Body('A', HERE, 1, 0)
         v = View(5, HERE, ((HERE, '.'),), ('B', 'C'))
-        bad = Archive('A', (Episode(0, 'take', HERE, '.', 'blocked', -1, 'received', 'B'),))
-        good = Archive('A', (Episode(0, 'take', HERE, '.', 'received', 3, 'received', 'B'),))
+        bad = Archive('A', (Episode(1, 'take', HERE, '.', 'blocked', -1, 'received', 'B'),))
+        good = Archive('A', (Episode(1, 'take', HERE, '.', 'received', 3, 'received', 'B'),))
         refuse = exp.incline(bad, b, Mind(inbox=('B',)), v)
         accept = exp.incline(good, b, Mind(inbox=('B',)), v)
         other = exp.incline(bad, b, Mind(inbox=('B', 'C')), v)
@@ -169,15 +238,18 @@ class ImpulseTests(unittest.TestCase):
             self.assertEqual(result.proposal.peer, 'B' if verb == 'give' else '')
             self.assertEqual(result.proposal.target, EAST if verb == 'pick' else None)
 
-    def test_present_danger_overrides_fatigue_without_overriding_veto(self):
+    def test_danger_is_salient_but_other_motives_remain(self):
         v = View(5, HERE, ((HERE, '!'), (EAST, '.'), (WEST, '!')), ())
-        b = Body('A', HERE, 0, 12)
+        b = Body('A', HERE, 0, 2)
         flee = exp.incline(Archive('A'), b, Mind(), v)
         self.assertEqual((flee.goal, flee.proposal.verb, flee.proposal.target),
                          ('shelter', 'move', EAST))
         self.assertEqual(flee.emotion, '警觉')
         blocked = exp.incline(Archive('A'), b, Mind(veto=('move',)), v)
-        self.assertEqual((blocked.goal, blocked.proposal.verb), ('shelter', 'wait'))
+        self.assertEqual((blocked.goal, blocked.proposal.verb), ('rest', 'rest'))
+        stay = exp.incline(Archive('A'), replace(b, tired=12), Mind(), v)
+        self.assertEqual(stay.goal, 'rest')
+        self.assertIn('shelter', stay.alternatives)
 
     def test_unexpected_setback_briefly_dampens_unrelated_exploration(self):
         b = Body('A', HERE, 1, 1)

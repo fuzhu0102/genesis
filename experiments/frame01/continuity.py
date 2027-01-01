@@ -4,7 +4,8 @@ from control import Authority
 from experience import Archive, Impulse
 from frame import Person, View
 from motor import Motion, Skill
-from planning import Thought
+from planning import Thought, Work
+from agenda import Question, Resistance
 
 
 @dataclass(frozen=True)
@@ -17,6 +18,7 @@ class Record:
     permission: Authority
     motion: Motion
     expected: str
+    review: Question
 
 
 @dataclass(frozen=True)
@@ -24,6 +26,8 @@ class Thread:
     archive: Archive
     skill: Skill
     record: Record | None = None
+    tasks: tuple[Work, ...] = ()
+    resistance: Resistance | None = None
 
 
 def prior_for(p: Person, tick: int) -> Thread:
@@ -72,11 +76,14 @@ def check_record(scene, p, following, effect):
     if idea.work:
         check(idea.work.origin == b.at and idea.work.tiles == tuple(sorted(v.tiles))
               and idea.work.occupied == v.occupied and idea.work.bag == b.bag and idea.work.frontier)
-    current = r.considered == urge.goal
-    banned = set(p.mind.veto).union(urge.veto, idea.veto if current else ())
+    current = r.considered == r.review.goal
+    check(current)
+    suspended = tuple(t for t in old.tasks if t.goal != r.considered)
+    check(new.tasks == suspended + ((idea.work,) if idea.work else ()))
+    banned = set(p.mind.veto).union(urge.veto, idea.veto, r.review.objections)
     check(permit.stop == (permit.source == 'decline'))
     if permit.source == 'skill':
-        check(permit.grant is None and old.record and old.record.impulse.goal == urge.goal)
+        check(permit.grant is None and old.record and old.record.considered == r.considered)
         path = old.skill.remaining
         check(path and path[0].verb not in ('take', 'give', 'offer'))
     elif permit.source == 'thought':
@@ -99,17 +106,32 @@ def check_record(scene, p, following, effect):
         check(order.verb == 'wait' and act.skill == Skill(b.key, last_tick=tick))
         suffix = ()
     check(new.skill == Skill(b.key, suffix, last_tick=tick))
-    trace = Trace(tick, a.at, order.verb, effect.outcome, order.peer)
+    check(new.resistance == (Resistance(b.key, tick, path[0], act.reason)
+                             if path and act.reason != 'approved' else None))
+    trace = Trace(tick, a.at, order.verb, effect.outcome, order.peer, r.expected)
     check(following.mind == replace(p.mind, past=(*p.mind.past[-3:], trace), inbox=effect.heard))
     check(r.expected in (SUCCESS[order.verb], 'blocked'))
     target = order.target or b.at
     gain = sum(getattr(b, x) - getattr(a, x) for x in ('hunger', 'thirst', 'tired'))
     gain += 8 * (a.health - b.health)
     gain += min(a.hunger, 7 * a.bag.count('fruit')) - min(a.hunger, 7 * b.bag.count('fruit'))
-    event = Episode(tick, order.verb, target, dict(v.tiles)[target], effect.outcome, gain, r.expected, order.peer)
+    context = (bool(v.near), bool(b.tired), bool(b.hunger), bool(b.thirst))
+    delta = (b.hunger - a.hunger, b.thirst - a.thirst, b.tired - a.tired, a.health - b.health)
+    aim = urge.goal if permit.source == 'impulse' else r.considered
+    event = Episode(tick, order.verb, target, dict(v.tiles)[target], effect.outcome, gain, r.expected, order.peer,
+                    context, aim if act.reason == 'approved' else '', delta)
     check(new.archive.episodes == (*old.archive.episodes[-3:], event))
-    pool = {(g.verb, g.tile, g.peer): g.values for g in old.archive.gists}
+    pool = {(g.verb, g.tile, g.peer): g for g in old.archive.gists}
     for expired in old.archive.episodes[:-3]:
         key = expired.verb, expired.tile, expired.peer
-        pool[key] = (*pool.pop(key, ())[-3:], expired.value)
-    check(new.archive.gists == tuple(Gist(*k, vals) for k, vals in pool.items())[-16:])
+        value = expired.value
+        for lag, later in enumerate(old.archive.episodes[1:], 1):
+            if later.tick != expired.tick + lag:
+                break
+            value += int(later.relief / (2 ** lag))
+        prior = pool.pop(key, Gist(*key, ()))
+        contexts = (*(prior.contexts or ((),) * len(prior.values))[-3:], expired.context)
+        effects = (*prior.effects[-3:], (expired.goal, expired.changes))
+        pool[key] = Gist(*key, (*prior.values[-3:], value), contexts if any(contexts) else (),
+                         effects if any(g for g, _ in effects) else ())
+    check(new.archive.gists == tuple(pool.values())[-16:])
