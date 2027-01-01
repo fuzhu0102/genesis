@@ -1,6 +1,6 @@
 # Frame 01 · 共同世界怎样接上每个人的下一次选择
 
-> **历史接口基线，非当前联试准入。** [D09](decisions/index.md) 将下文的 `choose` 和 `revise` 降为测试替身。下文 M3 只指旧接口，M4 及其步数提案暂不适用；尚需认知协同证据和独立验收。
+> **历史接口基线，非当前联试准入。** 当前实现与准入条件见[第二次试验 · 认知协同](cognition.md)。 [D09](decisions/index.md) 将下文的 `choose` 和 `revise` 降为测试替身。下文 M3 只指旧接口，M4 及其步数提案暂不适用；尚需认知协同证据和独立验收。
 
 [世界骨架](../experiments/frame01/README.md) · [工程进度源](progress/frame.json) · [D06、D07](decisions/index.md) · [反例与取舍](../research/frame01.md)
 

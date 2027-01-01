@@ -1,0 +1,67 @@
+"""纠偏面板的离线回归：只读取公开进度文本，不加载世界代码。"""
+import copy
+import json
+from pathlib import Path
+import unittest
+
+import dashboard
+
+CANDIDATE = Path(__file__).resolve().parents[1]
+ROOT = next(p for p in Path(__file__).resolve().parents if (p / 'AGENTS.md').is_file())
+BASE = 'https://github.com/fuzhu0102/genesis/blob/' + 'a' * 40 + '/'
+
+
+class CognitionBoard(unittest.TestCase):
+    def setUp(self):
+        self.board = json.loads((CANDIDATE / 'docs/progress/frame.json').read_text(encoding='utf8'))
+
+    def test_public_progress_distinguishes_capabilities_and_gates(self):
+        html = dashboard.render(self.board, ROOT, BASE)
+        self.assertEqual(len(self.board['cognition']), 6)
+        for item in self.board['cognition']:
+            for key in ('name', 'state', 'known', 'gap'):
+                self.assertIn(item[key], html)
+        for phrase in ('测试替身', '未达认知试跑条件', '未决思考', '暂停', '冲突'):
+            self.assertIn(phrase, html)
+        for state in ('尚未研究', '已有方案', '测试替身', '真实实现', '独立验证', '静态接线', '实际联试'):
+            self.assertIn(state, html)
+        self.assertEqual(len(self.board['systems']), 7)
+        self.assertIn('静态样景', html)
+        self.assertIn('反馈这项', html)
+
+    def test_six_systems_and_no_unearned_live_evidence(self):
+        names = ['思考脑', '潜意识脑', '运动脑', '记忆与成长', '认知协同', '主体接续']
+        self.assertEqual([c['name'] for c in self.board['cognition']], names)
+        for key, value in [('state', '实际联试'), ('name', '占位')]:
+            board = copy.deepcopy(self.board)
+            board['cognition'][0][key] = value
+            with self.assertRaises(ValueError):
+                dashboard.render(board, ROOT, BASE)
+        html = dashboard.render(self.board, ROOT, BASE)
+        for term in ('当前在办', '需要干预', '研究分歧', '阻塞', 'BGE', '入口锁止'):
+            self.assertIn(term, html)
+
+    def test_unknown_or_unbacked_cognition_fails_closed(self):
+        for change in ('unknown_state', 'bad_source', 'duplicate', 'blank_gap'):
+            board = copy.deepcopy(self.board)
+            if change == 'unknown_state':
+                board['cognition'][0]['state'] = '运行通过'
+            elif change == 'bad_source':
+                board['cognition'][0]['evidence'] = ['experiments/frame01/missing.py']
+            elif change == 'duplicate':
+                board['cognition'][1]['name'] = board['cognition'][0]['name']
+            else:
+                board['cognition'][0]['gap'] = ''
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                dashboard.render(board, ROOT, BASE)
+
+    def test_gates_fail_closed(self):
+        for field, value in [('executed', True), ('executed', 0)]:
+            board = copy.deepcopy(self.board)
+            board[field] = value
+            with self.assertRaises(ValueError):
+                dashboard.render(board, ROOT, BASE)
+
+
+if __name__ == '__main__':
+    unittest.main()

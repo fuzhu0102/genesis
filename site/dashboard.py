@@ -68,16 +68,41 @@ def render(board, root, base):
         cards.append(f'''<article id="frame-{s['id']}"><h3>{names[s['id']]} <small>{escape(s['state'])}</small></h3>
             <p>{escape(s['done'])}</p><p><b>待验</b> {escape(s['gap'])}</p>
             <small>依赖 · {needs}</small><div class="refs">{''.join(refs)}</div></article>''')
+    labels = ['尚未研究', '已有方案', '测试替身', '真实实现', '独立验证', '静态接线', '实际联试']
+    areas = ['思考脑', '潜意识脑', '运动脑', '记忆与成长', '认知协同', '主体接续']
+    if board['status_legend'] != labels or [c['name'] for c in board['cognition']] != areas:
+        raise ValueError('检查认知能力及证据分类')
+    cognitive_cards = []
+    for item in board['cognition']:
+        if (item['state'] not in labels[:-1] or not item['evidence']
+                or any(not isinstance(item.get(k), str) or not item[k].strip() for k in ('known', 'gap'))):
+            raise ValueError('检查认知状态及依据')
+        refs = []
+        for path in item['evidence']:
+            if not (re.fullmatch(r'experiments/frame01/[a-zA-Z0-9_]+\.py', path)
+                    or path == 'docs/decisions/index.md') or not (root / path).is_file():
+                raise ValueError('未知认知依据')
+            refs.append(f'<a href="{escape(base+path)}">{escape(path.split("/")[-1])}</a>')
+        cognitive_cards.append(f'<article><h4>{escape(item["name"])} · {escape(item["state"])}</h4>'
+                               f'<p>{escape(item["known"])}</p><p><b>待解决</b> {escape(item["gap"])}</p>'
+                               f'<div class="refs">{"".join(refs)}</div></article>')
+    cognition = (f'<section aria-label="认知能力进度"><h3>思考没结束，身体还能行动吗？</h3>'
+                 f'<p>{escape(board["status_explanation"])}</p><p>证据分类：{escape("、".join(labels))}</p>'
+                 f'<p><b>未决思考与暂停接续：</b>{escape(board["thinking"])}</p>'
+                 f'<p><b>冲突与决定权：</b>{escape(board["conflicts"])}</p>'
+                 f'<div class="systems">{"".join(cognitive_cards)}</div></section>')
     sketch = river_sketch()
     return f'''<div class="head"><h2>世界骨架</h2><b>{escape(board['milestone'])}</b></div>
       <h3 class="chain">{escape(board['chain'])}</h3>
       <p>{escape(board['now'])}</p><p class="gate">{escape(board['intervention'])}</p>
+      {cognition}
       <div class="river-case"><iframe sandbox title="静态样景：同一片河岸，三种视野" srcdoc="{escape(sketch)}"></iframe>
       <div><h3>一颗果子，三个视角</h3><p>点 A、B、C 切换视野。白天能看两格。A 很饿，B 很累，两人都能看见果子，但看不见对方的饥饿或疲劳。C 在河对岸，看不见他们，也有自己的时间。</p>
       <p><b>手写对照</b> · 假如两人都伸手，只有一人能拿到。另一人可以记得落空。若只是说愿意送，果子依旧在原来的背包里。</p></div></div>
       <details class="tradeoffs"><summary>这版做了哪些取舍？看五项工作与风险</summary><ul>{work}</ul></details>
       <div class="systems">
       {''.join(cards)}</div>
-      <div class="refs"><a href="{escape(base)}docs/frame01.md">分工、风险与里程碑</a>
+      <div class="refs"><a href="{escape(base)}docs/cognition.md">分工、风险与里程碑</a>
+      <a href="{escape(base)}docs/frame01.md">旧接口基线</a>
       <a href="{escape(base)}experiments/frame01/wiring.py">接线源码</a>
       <a href="{escape(base)}experiments/frame01/README.md">怎样复核</a></div>'''

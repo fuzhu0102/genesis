@@ -2,7 +2,9 @@
 
 [项目首页](../../README.md) · [研究对照：一颗果子能否交两次？](../../research/frame01.md) · [七系统进度](../../docs/progress/frame.json)
 
-身体读到什么、愿意做什么见 [frame.py](frame.py)，共同环境怎样裁定见 [effects.py](effects.py)，一个人可以记住哪些事见 [growth.py](growth.py)。三者分别用手写输入核对：[局部选择](test_frame.py)、[后果、关系和记忆](test_effects.py)。
+第二次试验研究一个人如何边想边行动，又能推翻自己的旧决定。[认知协同与验收](../../docs/cognition.md) · [实测检索和研究依据](../../research/cognition.md)。`choose`、`revise` 只保留为旧接口的测试替身，不在当前接线中。
+
+读图和身体见 [frame.py](frame.py)，共同裁定见 [effects.py](effects.py)。[经验与直觉](experience.py)提议，[联想](association.py)提供线索，[思考](planning.py)检查路线和反例，[本人仲裁](control.py)决定是否交给[运动](motor.py)。[整帧检查](continuity.py)核对每个人的前后记录。入口锁止，只能分别核对各部件或读源码。
 
 假设：同样看见河边的果子，有人想吃，有人想歇着，也有人只想去看看。相邻的人能改变共同环境，但不能直接写对方的决定。即使没人看着，远处也占用同一个世界时钟。
 
@@ -10,7 +12,7 @@
 
 ## 如何复核
 
-在仓库根目录，使用 CPython 标准库。Windows x64、CPython 3.14.9 下已分别核对部件和静态接线。
+在仓库根目录使用 CPython 标准库。Windows x64、CPython 3.12 和 3.14 下分别检查部件和语法树。默认跳过需驻留服务的固定词表测量。
 
 ```sh
 python -ISB -X utf8 -m unittest discover -s experiments/frame01 -v
