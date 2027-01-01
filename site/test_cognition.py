@@ -41,6 +41,20 @@ class CognitionBoard(unittest.TestCase):
         for term in ('当前在办', '需要干预', '研究分歧', '阻塞', 'BGE', '入口锁止'):
             self.assertIn(term, html)
 
+    def test_stop_is_not_a_diagnosis(self):
+        html = dashboard.render(self.board, ROOT, BASE)
+        self.assertIn('同样没动，怎么区分原因', html)
+        self.assertEqual([r['cause'] for r in self.board['still']], ['本人暂缓', '明确反对', '身体拦截'])
+        for row in self.board['still']:
+            self.assertIn(row['signal'], html)
+            self.assertIn(row['counterexample'], html)
+            self.assertIn(BASE + row['source'], html)
+        for key, value in [('cause', '存活'), ('counterexample', ''), ('source', '../unknown.py')]:
+            bad = copy.deepcopy(self.board)
+            bad['still'][1][key] = value
+            with self.assertRaises(ValueError):
+                dashboard.render(bad, ROOT, BASE)
+
     def test_autonomy_is_not_measured_by_survival(self):
         html = dashboard.render(self.board, ROOT, BASE)
         for term in ('演化的自主性', '生存率', '身体拦截', 'experiments/frame01/test_agenda.py'):

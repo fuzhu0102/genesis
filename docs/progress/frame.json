@@ -2,10 +2,15 @@
   "executed": false,
   "milestone": "认知部件已接线 · 入口锁止",
   "chain": "局部感知 → 直觉与推演 → 本人许可 → 运动 → 共同后果 → 个人经验 → 下一次选择",
-  "now": "当前在办：查验演化的自主性。身体拦截一次进食后，个体能否凭自己的经历重新考虑？生存率不是验收标准。#37 的旧评分器只作测试替身。箭头表示静态接线，闭环未运行。",
+  "now": "当前在办：从空白历史复核个体能否自己提出疑问、改变主意和叫停动作。验收演化的自主性，生存率不是验收标准。#37 的旧评分器只作测试替身。箭头表示静态接线，闭环未运行。",
   "intervention": "需要干预：目前无需操作。阻塞：认知协同尚待独立验收，未达认知试跑条件。初态、步数、停步和现场处置另审。",
   "status_legend": ["尚未研究", "已有方案", "测试替身", "真实实现", "独立验证", "静态接线", "实际联试"],
   "status_explanation": "独立验证只用手写输入检查单个部件。静态接线只查源码里的连接。两者都没有观察到连续生活。",
+  "still": [
+    {"cause":"本人暂缓","signal":"获准的就是等待。还没想完的事可以保留。","counterexample":"只看站着没动，不能断定它放弃了。","source":"experiments/frame01/test_thread.py"},
+    {"cause":"明确反对","signal":"本人反对把果子交给某人。直觉仍想给，也不能绕过这次否决。","counterexample":"没提出新方案不等于拒绝；拒绝这人不等于拒绝所有人。","source":"experiments/frame01/test_control.py"},
+    {"cause":"身体拦截","signal":"本人准许了动作，身体没执行。记录尝试时的读数，供以后比较。","counterexample":"只有受阻记录时，个体还分不清什么条件有影响。","source":"experiments/frame01/test_agenda.py"}
+  ],
   "cognition": [
     {"name":"思考脑", "state":"独立验证", "known":"看得见果子却隔着树，能比较取材、开路、移动和进食方案，留下没搜完的分支。", "gap":"限深会漏解；不预知别人来抢。", "evidence":["experiments/frame01/planning.py","experiments/frame01/test_planning.py"]},
     {"name":"潜意识脑", "state":"独立验证", "known":"同一处水边，个人经历可使近邻或疲劳成为更重要的线索，改变下一项提议。", "gap":"候选动作和初始动机仍有限，少数巧合可能造成偏见。", "evidence":["experiments/frame01/experience.py","experiments/frame01/test_experience.py"]},
@@ -14,7 +19,7 @@
     {"name":"认知协同", "state":"静态接线", "known":"同样吃不动，手写不同经历可让本人转念休息、考虑喝水或继续想吃。身体只报告阻力。", "gap":"没有联试记录；须区分本人判断失误和信息没传到。", "evidence":["experiments/frame01/agenda.py","experiments/frame01/test_agenda.py","experiments/frame01/control.py","experiments/frame01/wiring.py"]},
     {"name":"主体接续", "state":"静态接线", "known":"转移注意时保存未决思考，回头再查前提。每个人的预测、许可、动作和回执分别入账，未动者也在内。", "gap":"只独立检查了暂停门和手写整帧，未验证连续轨迹。", "evidence":["experiments/frame01/continuity.py","experiments/frame01/test_thread.py","experiments/frame01/test_boundary.py"]}
   ],
-  "thinking": "世界等齐所有人。每人每拍有固定的搜索额度，机器慢只会多等。正常暂停在共同边界停住同一进程。",
+  "thinking": "世界等齐所有人，每人每拍有固定的搜索额度。提出暂停后，只有同一执行者到达共同边界才报告拍号。观察者超时不会推进世界。",
   "conflicts": "研究分歧：继续尝试是能力缺失，还是本人仍想这么做？冲突发生时，先查它收到的反馈、调出的旧事和最后的许可。不能因为它没活下来，就替它指定下一步。",
   "work": [
     {"area":"产品","decision":"没有访客、任务或指定主角。每个人都可以不行动。","risk":"能等待不等于长期有自己的生活。"},
@@ -30,6 +35,6 @@
     {"id":"M","name":"记忆与成长","state":"静查","done":"预测与实得分别保存，个人经验改变候选偏好","gap":"长期概括是否误导本人","needs":["C","W"],"evidence":["experiments/frame01/experience.py","research/cognition.md"]},
     {"id":"S","name":"社会交互","state":"单测","done":"表态后仍可拒绝；双方同拍同意才交付","gap":"长期关系能否形成","needs":["B","C"],"evidence":["experiments/frame01/test_control.py","experiments/frame01/test_effects.py"]},
     {"id":"J","name":"调度与持久化","state":"静查","done":"全员排程、整帧追加、校验未决状态归属","gap":"真实写入故障下的停步","needs":["W","M","S"],"evidence":["experiments/frame01/continuity.py","experiments/frame01/test_thread.py"]},
-    {"id":"O","name":"观察与管理","state":"单测","done":"只读汇总、全局暂停与单向停步","gap":"未做真实恢复或运行中暂停对照","needs":["J"],"evidence":["experiments/frame01/boundary.py","experiments/frame01/test_boundary.py"]}
+    {"id":"O","name":"观察与管理","state":"单测","done":"从手写整帧文本区分暂缓、反对与拦截；能确认暂停到达哪一拍","gap":"未做真实恢复或运行中暂停对照","needs":["J"],"evidence":["experiments/frame01/boundary.py","experiments/frame01/test_thread.py","experiments/frame01/test_boundary.py"]}
   ]
 }

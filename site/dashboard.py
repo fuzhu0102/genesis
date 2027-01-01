@@ -91,10 +91,21 @@ def render(board, root, base):
                  f'<p><b>未决思考与暂停接续：</b>{escape(board["thinking"])}</p>'
                  f'<p><b>冲突与决定权：</b>{escape(board["conflicts"])}</p>'
                  f'<div class="systems">{"".join(cognitive_cards)}</div></section>')
+    if [row['cause'] for row in board['still']] != ['本人暂缓', '明确反对', '身体拦截']:
+        raise ValueError('检查停手的解释')
+    still = []
+    for row in board['still']:
+        src = row['source']
+        if (not re.fullmatch(r'experiments/frame01/test_[a-z_]+\.py', src) or not (root / src).is_file()
+                or not all(row[k].strip() for k in ('signal', 'counterexample'))):
+            raise ValueError('停手对照缺少反例或依据')
+        still.append(f'<li><a href="{escape(base+src)}">{escape(row["cause"])}</a> · {escape(row["signal"])}'
+                     f'<span>{escape(row["counterexample"])}</span></li>')
     sketch = river_sketch()
     return f'''<div class="head"><h2>世界骨架</h2><b>{escape(board['milestone'])}</b></div>
       <h3 class="chain">{escape(board['chain'])}</h3>
       <p>{escape(board['now'])}</p><p class="gate">{escape(board['intervention'])}</p>
+      <details class="tradeoffs"><summary>同样没动，怎么区分原因？看手写对照</summary><ul>{''.join(still)}</ul></details>
       {cognition}
       <div class="river-case"><iframe sandbox title="静态样景：同一片河岸，三种视野" srcdoc="{escape(sketch)}"></iframe>
       <div><h3>一颗果子，三个视角</h3><p>点 A、B、C 切换视野。白天能看两格。A 很饿，B 很累，两人都能看见果子，但看不见对方的饥饿或疲劳。C 在河对岸，看不见他们，也有自己的时间。</p>
