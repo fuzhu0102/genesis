@@ -9,6 +9,26 @@ from frame import Choice
 
 
 class Control(TestCase):
+    def test_personal_review_is_not_an_impulse_and_refusal_is_not_silence(self):
+        from agenda import Question
+        from control import resolve, Ballot
+        from dataclasses import replace
+        self.assertIn('rejected', Ballot.__dataclass_fields__)
+        eat, offer = Choice('eat'), Choice('offer', peer='C')
+        reviewed = Question('social', (), 'independent review', exchange=offer)
+        vote = Ballot('A', 2, 'food', eat, (offer,), (), False, 'social', (), reviewed)
+        self.assertEqual(resolve('A', 2, (), '', (), vote).grant, (offer,))
+        wrong = replace(vote, plan=(Choice('give', peer='C'),))
+        self.assertEqual(resolve('A', 2, (), '', (), wrong).grant, (eat,))
+        wrong = replace(vote, plan=(Choice('offer', peer='B'),))
+        self.assertEqual(resolve('A', 2, (), '', (), wrong).grant, (eat,))
+        give = Choice('give', peer='C', score=5)
+        refusal = replace(vote, goal='social', impulse=give, plan=(), rejected=(Choice('give', peer='C'),),
+                          review=replace(reviewed, exchange=give))
+        self.assertTrue(resolve('A', 2, (), '', (), refusal).stop)
+        self.assertEqual(resolve('A', 2, (), '', (), replace(refusal, rejected=())).grant, (give,))
+        self.assertEqual(resolve('A', 2, (), '', (), replace(refusal, rejected=(Choice('give', peer='B'),))).grant, (give,))
+
     def test_thinking_does_not_cancel_an_unrelated_skill(self):
         self.assertTrue((HERE / 'control.py').is_file(), 'no owner handoff')
         from control import Ballot, resolve
@@ -89,7 +109,7 @@ class Control(TestCase):
         hand = Ballot('A', 6, 'rest', Choice('rest'), plan, (), False, 'water', (), urgent)
         self.assertEqual(resolve('A', 6, (), '', (), hand).grant, plan)
         from dataclasses import replace
-        denial = replace(hand, plan=(), pending=True, review=Question('water', ('rest',), 'conflict'))
+        denial = replace(hand, plan=(), pending=True, review=Question('water', (Choice('rest'),), 'conflict'))
         self.assertTrue(resolve('A', 6, (), '', (), denial).stop)
         stale = replace(hand, review=Question('food', (), 'different concern'))
         self.assertEqual(resolve('A', 6, (), '', (), stale).grant, (Choice('rest'),))

@@ -15,11 +15,43 @@ from effects import Effect
 
 
 class ThreadTests(unittest.TestCase):
+    def test_observer_separates_intention_refusal_and_consequence_for_all(self):
+        import boundary
+        import json
+        self.assertTrue(hasattr(boundary, 'observe'))
+        wait = {'verb': 'wait'}
+        eat = {'verb': 'eat'}
+        share = {'verb': 'give', 'peer': 'C'}
+        def row(key, action, reason, source, objections, resistance, tasks):
+            record = dict(impulse=dict(proposal=action), review=dict(goal='food', inquiry=None, objections=[]),
+                          thought=dict(plan=[], rejected=objections, veto=[]), permission=dict(source=source),
+                          motion=dict(owner=key, tick=5, order=wait, reason=reason), expected='still')
+            return dict(body=dict(key=key, health=6), thread=dict(record=record, resistance=resistance, tasks=tasks))
+        blocked = row('A', eat, 'fatigue protection', 'thought', [], dict(attempted=eat), [dict(goal='water')])
+        refused = row('B', share, 'stopped', 'decline', [share], None, [])
+        distant = row('C', wait, 'approved', 'impulse', [], None, [])
+        old = dict(body=dict(key='D', health=0), thread=None)
+        snapshot = json.dumps(dict(tick=6, people=[blocked, refused, distant, old]))
+        events = json.dumps(dict(effects={k:dict(tick=5, body=dict(key=k, health=6), order=wait,
+                                                  outcome='still', heard=[]) for k in 'ABC'}))
+        report = boundary.observe(snapshot, events)
+        self.assertEqual(set(report), set('ABCD'))
+        self.assertEqual((report['A']['attempted'], report['A']['action'], report['A']['pending']), (eat, wait, ['water']))
+        self.assertEqual(report['B']['rejected'], [share])
+        self.assertEqual(report['C']['outcome'], 'still')
+        self.assertEqual(report['D'], {'active': False})
+        self.assertNotIn('archive', json.dumps(report))
+        with self.assertRaises(ValueError):
+            boundary.observe(snapshot, events.replace('"tick": 5', '"tick": 4'))
+        with self.assertRaises(ValueError):
+            boundary.observe(snapshot, json.dumps(dict(effects={})))
+
     def test_whole_frame_carries_unfinished_work_even_if_nobody_moved(self):
         import json, sqlite3, tempfile
         from boundary import Journal
         from continuity import Record, Thread
         from agenda import Question
+        from experience import Attempt
         self.assertIn('tasks', Thread.__dataclass_fields__)
         b = Body('A', (0, 0), 5, 0)
         far = Body('C', (5, 0), 0, 0)
@@ -49,6 +81,10 @@ class ThreadTests(unittest.TestCase):
             with Journal(path, start) as j:
                 r = a.thread.record
                 for bad in (None, c.thread, replace(a.thread, tasks=()),
+                            replace(a.thread, archive=replace(a.thread.archive, attempts=(
+                                Attempt(0, Choice('eat'), (5, 0, 0, 6), 'limit'),))),
+                            replace(a.thread, record=replace(r, review=replace(
+                                r.review, exchange=Choice('give', peer='C')))),
                             replace(a.thread, tasks=(replace(w, owner='C'),)),
                             replace(a.thread, record=replace(r, permission=replace(
                         r.permission, grant=(Choice('eat'),)))), replace(a.thread, record=replace(

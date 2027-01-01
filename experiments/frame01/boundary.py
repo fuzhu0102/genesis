@@ -22,12 +22,46 @@ def summary(scene: Scene) -> dict[str, int]:
                 fruit=sum(row.count('*') for row in scene.rows))
 
 
+def observe(snapshot: str, events: str) -> dict:
+    """Read a committed post-frame pair as data only. Never reconstruct a Person."""
+    state = json.loads(snapshot)
+    effects = json.loads(events)['effects']
+    tick = state['tick'] - 1
+    people = {p['body']['key']: p for p in state['people']}
+    if tick < 0 or len(people) != len(state['people']) or effects.keys() - people.keys():
+        raise ValueError('unbound frame')
+    result = {}
+    for key, p in people.items():
+        thread = p['thread']
+        record = thread['record'] if thread else None
+        if key not in effects:
+            if p['body']['health'] or (record and record['motion']['tick'] >= tick):
+                raise ValueError('missing receipt')
+            result[key] = {'active': False}
+            continue
+        e = effects[key]
+        if not record or e['tick'] != tick or e['body'] != p['body']:
+            raise ValueError('mismatched receipt')
+        motion, thought, review = record['motion'], record['thought'], record['review']
+        if (motion['owner'], motion['tick'], motion['order']) != (key, tick, e['order']):
+            raise ValueError('mismatched motion')
+        resistance = thread['resistance']
+        result[key] = dict(active=True, tick=tick, alive_after=bool(p['body']['health']),
+                           impulse=record['impulse']['proposal'], review=review, plan=thought['plan'],
+                           rejected=thought['rejected'], veto=thought['veto'], permission=record['permission'],
+                           attempted=resistance['attempted'] if resistance else None,
+                           action=e['order'], reason=motion['reason'], expected=record['expected'],
+                           outcome=e['outcome'], heard=e['heard'], pending=[w['goal'] for w in thread['tasks']])
+    return result
+
+
 class Stop:
     """Out-of-band one-way request. No mutation of a person, clock, or ledger."""
     def __init__(self):
         self._stop = Event()
         self._gate = Condition()
         self._paused = False
+        self._arrived = None
 
     def pause(self):
         with self._gate:
@@ -38,9 +72,21 @@ class Stop:
             self._paused = False
             self._gate.notify_all()
 
-    def checkpoint(self):
+    def paused_at(self, timeout=0):
+        """Observer timeouts have no effect on the waiting process."""
         with self._gate:
-            self._gate.wait_for(lambda: not self._paused or self.requested())
+            self._gate.wait_for(lambda: self._arrived is not None or not self._paused or self.requested(), timeout)
+            return self._arrived if self._paused and not self.requested() else None
+
+    def checkpoint(self, tick=0):
+        with self._gate:
+            if self._paused and not self.requested():
+                self._arrived = tick
+                self._gate.notify_all()
+                try:
+                    self._gate.wait_for(lambda: not self._paused or self.requested())
+                finally:
+                    self._arrived = None
             return not self.requested()
 
     def request(self):

@@ -12,6 +12,44 @@ from planning import Work
 
 
 class AgendaTests(unittest.TestCase):
+    def test_motor_hypothesis_is_induced_and_retracted_by_counterevidence(self):
+        from agenda import consider, Resistance
+        import experience
+        self.assertTrue(hasattr(experience, 'Attempt'))
+        eat = Choice('eat')
+        b = Body('K', (0, 0), 11, 10, ('fruit',))
+        v = View(6, b.at, ((b.at, '.'),), ())
+        urge = Impulse('K', 6, 'food', eat, (), (), 'food', '平静')
+        hit = experience.Attempt(1, eat, (11, 0, 7, 6), '')
+        miss = experience.Attempt(5, eat, (11, 0, 10, 6), 'limit')
+        refused = Resistance('K', 5, eat, 'limit')
+        for records, expected in (((miss,), ()), ((hit, miss), ('tired',)),
+                                  ((hit, replace(miss, tick=3, barrier=''), miss), ())):
+            q = consider(b, Mind(), v, urge, (), '', refused, Archive('K', attempts=records))
+            self.assertEqual(q.inquiry.axes, expected)
+            self.assertEqual(q.inquiry.attempted, eat)
+            self.assertEqual(q.objections, (eat,) if expected else ())
+        other = replace(hit, readings=(7, 0, 10, 6))
+        q = consider(b, Mind(), v, urge, (), '', refused, Archive('K', attempts=(other, miss)))
+        self.assertEqual(q.inquiry.axes, ('hunger',))
+        self.assertFalse(consider(replace(b, tired=5), Mind(), v, urge, (), '', None,
+                                  Archive('K', attempts=(hit, miss))).objections)
+
+    def test_personal_reappraisal_can_raise_a_specific_exchange_against_self_use(self):
+        from agenda import consider
+        self.assertIn('exchanges', Impulse.__dataclass_fields__)
+        b = Body('K', (0, 0), 5, 1, ('fruit',))
+        v = View(6, b.at, ((b.at, '.'),), ('B', 'C'))
+        offer = Choice('offer', peer='C')
+        urge = Impulse('K', 6, 'food', Choice('eat'), (), (), 'food', '平静',
+                       alternatives=('food', 'social'), exchanges=(Choice('offer', peer='B'), offer))
+        adverse = Episode(1, 'eat', b.at, '.', 'ate', -2, goal='food', changes=(7, 0, -1, -1))
+        opened = Episode(2, 'offer', b.at, '.', 'offered', 0, peer='C', goal='social')
+        decision = consider(b, Mind(), v, urge, (), '', None, Archive('K', (adverse, opened)))
+        self.assertEqual((decision.goal, decision.exchange), ('social', offer))
+        unseen = consider(b, Mind(), replace(v, near=('B',)), urge, (), '', None, Archive('K', (adverse, opened)))
+        self.assertEqual((unseen.goal, unseen.exchange), ('food', None))
+
     def test_forgotten_event_can_support_or_undermine_a_hypothesis(self):
         from agenda import consider, Resistance
         from experience import Gist

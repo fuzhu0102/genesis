@@ -52,6 +52,7 @@ class Thought:
     plan: Path
     veto: tuple[str, ...]
     reason: str
+    rejected: Path = ()
 
 
 @dataclass(frozen=True)
@@ -207,11 +208,11 @@ def _reflect(b, m, v, goal):
             note = ('受阻，预料之内；' if last.expected else
                     f'{last.action} 未达到 {success}，实得 blocked，原预测未知；')
         if last.outcome == 'blocked':
-            # 连续两次落空或一次协作落空，停提一拍（我定，无出处）。
+            # 协作落空另按对象审议，不能因一人拒绝而否决所有人。
             prev = m.past[-2] if len(m.past) > 1 else None
             repeat = (prev and prev.tick == last.tick - 1 and prev.action == last.action
                       and prev.at == last.at and prev.outcome == 'blocked')
-            if (repeat or last.action in ('offer', 'give', 'take')) and last.action != 'wait':
+            if repeat and last.action not in ('wait', 'offer', 'give', 'take'):
                 if not (goal == 'shelter' and last.action == 'move'):
                     veto += (last.action,)
         if last.action == 'offer' and last.outcome == 'offered':
@@ -222,23 +223,27 @@ def _reflect(b, m, v, goal):
     return tuple(dict.fromkeys(veto)), note, offered
 
 
-def _social(w, m, v, offered, lessons):
+def _social(w, m, v, offered, candidate):
     """仅提出本拍一个动作，不将双方同意或交付写入未来。"""
     visible = tuple(sorted(k for k in v.near if k and k != w.owner))
-    if 'fruit' not in w.bag:
-        verb, peers = 'take', tuple(k for k in visible if k in m.inbox)
-    elif offered:
-        verb, peers = 'give', tuple(k for k in visible if k == offered)
+    if 'fruit' in w.bag:
+        options = [Choice('give' if k == offered else 'offer', peer=k) for k in visible]
     else:
-        verb, peers = 'offer', visible
-    if not peers or verb in w.veto:
-        return ()
-    c = _step(verb, peer=peers[0])
-    return () if _risk(c, w.origin, lessons) else (c,)
+        options = [Choice('take', peer=k) for k in visible if k in m.inbox]
+    if candidate is None and options:
+        candidate = next((c for c in options if c.peer == offered), options[0])
+    if candidate not in options or candidate.verb in w.veto:
+        return (), ()
+    # Short semantic cues have no peer identity. Consult personal traces instead.
+    matches = [t.outcome for t in m.past[-4:] if (t.action, t.peer) == (candidate.verb, candidate.peer)]
+    c = _step(candidate.verb, peer=candidate.peer)
+    if matches.count('blocked') > matches.count(c.reason):
+        return (), (candidate,)
+    return (c,), ()
 
 
 def deliberate(b: Body, m: Mind, v: View, goal: str, prior: Work | None,
-               lessons: tuple[str, ...]) -> Thought:
+               lessons: tuple[str, ...], exchange: Choice | None = None) -> Thought:
     if not b.key or b.at != v.at or b.health <= 0 or v.tick < 0:
         raise ValueError('身体或视野无效')
     points = tuple(p for p, _ in v.tiles)
@@ -256,9 +261,11 @@ def deliberate(b: Body, m: Mind, v: View, goal: str, prior: Work | None,
     w = Work(b.key, v.tick, goal, b.at, (), (), tuple(sorted(v.tiles)),
              tuple(sorted(v.occupied)), b.bag, veto, tuple(t.at for t in m.past[-4:]))
     if goal == 'social':
-        plan = _social(w, m, v, offered, lessons)
+        plan, rejected = _social(w, m, v, offered, exchange)
         why = '仅本拍提议，结果未知' if plan else '不提出交换'
-        return Thought(b.key, v.tick, None, plan, veto, note + why)
+        if rejected:
+            why = f'与 {rejected[0].peer} 的同类行动落空较多，本拍反对'
+        return Thought(b.key, v.tick, None, plan, veto, note + why, rejected)
     if not _possible(w):
         return Thought(b.key, v.tick, None, (), veto, note + '缺少可行前提')
     queue, expanded = _resume(w, prior, m.past)

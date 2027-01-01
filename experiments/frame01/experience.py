@@ -48,10 +48,19 @@ class Gist:
 
 
 @dataclass(frozen=True)
+class Attempt:
+    tick: int
+    attempted: Choice
+    readings: tuple[int, int, int, int]
+    barrier: str  # Empty means dispatched, not necessarily successful.
+
+
+@dataclass(frozen=True)
 class Archive:
     owner: str
     episodes: tuple[Episode, ...] = ()
     gists: tuple[Gist, ...] = ()
+    attempts: tuple[Attempt, ...] = ()
 
 
 def _chronology(ticks: tuple[int, ...], now: int) -> None:
@@ -63,6 +72,7 @@ def _check(a: Archive, b: Body, v: View) -> None:
     if not b.key or a.owner != b.key or b.at != v.at or b.health <= 0:
         raise ValueError('本人、位置或身体状态不符')
     _chronology(tuple(t.tick for t in a.episodes), v.tick)
+    _chronology(tuple(t.tick for t in a.attempts), v.tick)
 
 
 def _tile(v: View, at: Point) -> str:
@@ -88,7 +98,8 @@ def _context(b, v):
     return bool(v.near), bool(b.tired), bool(b.hunger), bool(b.thirst)
 
 
-def remember(a: Archive, b: Body, v: View, order: Choice, e: Effect, expected: str, goal='') -> Archive:
+def remember(a: Archive, b: Body, v: View, order: Choice, e: Effect, expected: str, goal='',
+             attempted: Choice | None = None, barrier: str = '') -> Archive:
     _check(a, b, v)
     outcomes = {'move': 'moved', 'pick': 'picked', 'cut': 'cut', 'build': 'built',
                 'drink': 'drank', 'eat': 'ate', 'rest': 'rested', 'wait': 'still',
@@ -122,7 +133,14 @@ def remember(a: Archive, b: Body, v: View, order: Choice, e: Effect, expected: s
         others = tuple(g for g in gists if (g.verb, g.tile, g.peer) != key)
         gists = (*others[-15:], Gist(*key, (*group.values[-3:], _return(old, a.episodes)),
                                      contexts if any(contexts) else (), effects if any(g for g, _ in effects) else ()))
-    return Archive(a.owner, episodes[-4:], gists)
+    if (bool(barrier) != (attempted is not None) or
+            attempted and (verb != 'wait' or goal or attempted.verb == 'wait')):
+        raise ValueError('inconsistent motor feedback')
+    attempts = a.attempts
+    if attempted or verb != 'wait':
+        sample = Attempt(v.tick, attempted or order, (b.hunger, b.thirst, b.tired, b.health), barrier)
+        attempts = (*attempts[-7:], sample)
+    return Archive(a.owner, episodes[-4:], gists, attempts)
 
 
 @dataclass(frozen=True)
@@ -137,6 +155,7 @@ class Impulse:
     emotion: str
     recall: tuple[str, ...] = ()
     alternatives: tuple[str, ...] = ()
+    exchanges: tuple[Choice, ...] = ()
 
 
 def _options(b: Body, m: Mind, v: View):
@@ -251,7 +270,7 @@ def incline(a: Archive, b: Body, m: Mind, v: View) -> Impulse:
     goal = 'shelter' if danger else 'explore'
     best = Choice('wait', reason='暂缓')
     retrieved, recall = [], []
-    invitations = []
+    invitations, exchanges = [], []
     # 意外的余波短暂改变尝试新事的意愿，不把过往对象当成仍在场。
     carry = 0
     for t in reversed(a.episodes):
@@ -269,6 +288,8 @@ def incline(a: Archive, b: Body, m: Mind, v: View) -> Impulse:
         assessed.add((c.verb, kind, c.peer))
         if c.verb not in m.veto:
             alternatives[aim] = None
+            if c.peer:
+                exchanges.append(Choice(c.verb, peer=c.peer))
         bias, events, evidence = _associate(a, c, at, kind, _context(b, v))
         retrieved.extend(events)
         recall.extend(evidence)
@@ -309,4 +330,5 @@ def incline(a: Archive, b: Body, m: Mind, v: View) -> Impulse:
     veto = m.veto
     if invitations and max(invitations) <= 0 and 'take' not in veto:
         veto = (*veto, 'take')
-    return Impulse(b.key, v.tick, goal, best, veto, lessons, attention, emotion, tuple(recall), tuple(alternatives))
+    return Impulse(b.key, v.tick, goal, best, veto, lessons, attention, emotion, tuple(recall),
+                   tuple(alternatives), tuple(c for c in exchanges if c.verb not in veto))

@@ -51,22 +51,25 @@ class Boundary(unittest.TestCase):
     def test_pause_keeps_the_same_waiter_and_stop_releases_it(self):
         from boundary import Stop
         from threading import Event, Thread
-        self.assertTrue(hasattr(Stop, 'checkpoint'), 'no resumable boundary')
+        self.assertTrue(hasattr(Stop, 'paused_at'), 'pause request is not an acknowledgement')
         for end in (False, True):
             gate, entered, left = Stop(), Event(), Event()
             answers = []
             gate.pause()
+            self.assertIsNone(gate.paused_at(0))
             def waiter():
                 entered.set()
-                answers.append(gate.checkpoint())
+                answers.append(gate.checkpoint(7))
                 left.set()
             thread = Thread(target=waiter, daemon=True)
             thread.start()
             self.assertTrue(entered.wait(2))
+            self.assertEqual(gate.paused_at(2), 7)
             self.assertFalse(left.wait(0.03))
             gate.request() if end else gate.release()
             thread.join(2)
             self.assertEqual(answers, [not end])
+            self.assertIsNone(gate.paused_at(0))
             gate.release()
             self.assertEqual(gate.checkpoint(), not end)
 
@@ -211,20 +214,20 @@ class StaticIntegration(unittest.TestCase):
             'Scene', 'tuple', 'book.append', 'summary'])
         code = ast.unparse(fn)
         for edge in ('current = initial', 'for key in roster(current):', 'p = owners[key]',
-                     'view = sense(current, key)', 'old = prior_for(p, current.tick)',
+                     'stop.checkpoint(current.tick)', 'view = sense(current, key)', 'old = prior_for(p, current.tick)',
                      'urge = incline(old.archive, p.body, p.mind, view)',
                      'review = consider(p.body, p.mind, view, urge, old.tasks, commitment, old.resistance, old.archive)',
                      'work = next((t for t in old.tasks if t.goal == considered), None)',
-                     'vote = Ballot(key, current.tick, urge.goal, urge.proposal, idea.plan, urge.veto, idea.work is not None, considered, idea.veto, review)',
+                     'vote = Ballot(key, current.tick, urge.goal, urge.proposal, idea.plan, urge.veto, idea.work is not None, considered, idea.veto, review, idea.rejected)',
                      'considered = review.goal', 'tasks = retain(old.tasks, considered, idea.work)',
                      'cues = retrieve(considered, urge.lessons[::-1])',
-                     'idea = deliberate(p.body, p.mind, view, considered, work, cues)',
+                     'idea = deliberate(p.body, p.mind, view, considered, work, cues, review.exchange)',
                      'permit = resolve(key, current.tick, p.mind.veto, commitment, old.skill.remaining, vote)',
                      'motion = dispatch(p.body, p.mind, view, old.skill, permit.grant, permit.stop)',
                      'orders[key] = motion.order', 'changes = settle(current, orders)',
                      'old, record, tasks, resistance = prepared[key]', 'effect = changes.effects[key]',
                      "aim = record.impulse.goal if record.permission.source == 'impulse' else record.considered",
-                     "archive = remember(old.archive, p.body, record.view, orders[key], effect, record.expected, aim if record.motion.reason == 'approved' else '')",
+                     "archive = remember(old.archive, p.body, record.view, orders[key], effect, record.expected, aim if record.motion.reason == 'approved' else '', resistance.attempted if resistance else None, resistance.reason if resistance else '')",
                      'confirm(record.motion.skill, effect)', 'thread = Thread(archive, skill, record, tasks, resistance)',
                      'Trace(current.tick, effect.body.at, orders[key].verb, effect.outcome, orders[key].peer, record.expected)',
                      'people.append(Person(effect.body, memory, thread))', 'following = Scene(',

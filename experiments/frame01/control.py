@@ -16,6 +16,7 @@ class Ballot:
     considered: str = ''
     opposition: tuple[str, ...] = ()
     review: Question | None = None
+    rejected: tuple[Choice, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -34,31 +35,40 @@ def resolve(owner, tick, veto, commitment, remaining, vote):
     focus = vote.review.goal if vote.review else vote.goal
     outdated = bool(vote.considered and vote.considered != focus)
     forbidden = set(veto).union(vote.veto, () if outdated else vote.opposition)
-    if vote.review:
-        forbidden.update(vote.review.objections)
-    if 'wait' in forbidden:
+    objections = vote.review.objections if vote.review else ()
+    if not outdated:
+        objections += vote.rejected
+    denied = {(c.verb, c.target, c.peer) for c in objections}
+
+    def barred(c):
+        return c.verb in forbidden or (c.verb, c.target, c.peer) in denied
+
+    if barred(Choice('wait')):
         raise ValueError('cannot remove abstention')
     # Grant a prefix only. Consent to a future exchange is not consent now.
     prefix = []
     exchanges = ('give', 'take', 'offer')
     for action in (() if outdated else vote.plan):
-        if action.verb in forbidden or (prefix and action.verb in exchanges):
+        if barred(action) or (prefix and action.verb in exchanges):
             break
-        if (action.verb in exchanges and (vote.review or vote.impulse.verb in exchanges)
-                and (action.verb, action.peer) != (vote.impulse.verb, vote.impulse.peer)):
-            # A plan for a different person or act cannot inherit this willingness.
-            break
+        if action.verb in exchanges:
+            selected = vote.review.exchange if vote.review else vote.impulse
+            if focus != 'social' or not selected:
+                break
+            if ((vote.review or selected.verb in exchanges) and
+                    (action.verb, action.target, action.peer) != (selected.verb, selected.target, selected.peer)):
+                break
         prefix.append(action)
         if action.verb in exchanges:
             break
     if prefix and tuple(prefix) != remaining:
         return Authority(owner, tick, 'thought', tuple(prefix), False, 'current reconsideration')
-    if (remaining and commitment == focus and remaining[0].verb not in forbidden
+    if (remaining and commitment == focus and not barred(remaining[0])
             and remaining[0].verb not in exchanges):
         return Authority(owner, tick, 'skill', None, False, 'continue unchanged intention')
     if prefix:
         return Authority(owner, tick, 'thought', tuple(prefix), False, 'explicit reauthorization')
-    if vote.impulse.verb not in forbidden:
+    if not barred(vote.impulse):
         reason = 'superseded earlier goal' if outdated else 'available now'
         return Authority(owner, tick, 'impulse', (vote.impulse,), False, reason)
     return Authority(owner, tick, 'decline', (), True, 'withdraw and inhibit')

@@ -19,6 +19,23 @@ WEST = (0, 1)
 
 
 class RememberTests(unittest.TestCase):
+    def test_motor_attempt_is_distinct_from_wait_and_environment_block(self):
+        self.assertTrue(hasattr(exp, 'Attempt'))
+        b = Body('K', HERE, 11, 10, ('fruit',))
+        v = View(4, HERE, ((HERE, '.'), (EAST, '.')), ())
+        eat, wait = Choice('eat'), Choice('wait')
+        receipt = Effect(b, 'still', 4, wait)
+        a = remember(Archive('K'), b, v, wait, receipt, 'still', '', eat, 'fatigue protection')
+        self.assertEqual(a.attempts, (exp.Attempt(4, eat, (11, 0, 10, 6), 'fatigue protection'),))
+        self.assertEqual(a.episodes[0].verb, 'wait')
+        self.assertFalse(remember(Archive('K'), b, v, wait, receipt, 'still').attempts)
+        move = Choice('move', EAST)
+        env = Effect(replace(b, tired=5), 'blocked', 4, move)
+        out = remember(Archive('K'), replace(b, tired=4), v, move, env, 'moved', 'explore')
+        self.assertEqual(out.attempts, (exp.Attempt(4, move, (11, 0, 4, 6), ''),))
+        with self.assertRaises(ValueError):
+            remember(Archive('K'), b, v, move, env, 'moved', '', eat, 'fatigue protection')
+
     def test_personal_outcome_survives_loss_of_place_and_tick(self):
         self.assertIn('effects', exp.Gist.__dataclass_fields__)
         first = Episode(1, 'rest', WEST, '.', 'rested', 4, goal='rest', changes=(0, 0, 4, 0))
@@ -237,6 +254,8 @@ class ImpulseTests(unittest.TestCase):
             self.assertEqual((result.goal, result.proposal.verb), (goal, verb))
             self.assertEqual(result.proposal.peer, 'B' if verb == 'give' else '')
             self.assertEqual(result.proposal.target, EAST if verb == 'pick' else None)
+            if bag and hunger:
+                self.assertIn(Choice('give', peer='B'), result.exchanges)
 
     def test_danger_is_salient_but_other_motives_remain(self):
         v = View(5, HERE, ((HERE, '!'), (EAST, '.'), (WEST, '!')), ())

@@ -60,7 +60,7 @@ def check_record(scene, p, following, effect):
     from dataclasses import replace
     from frame import Trace, distance
     from invariants import SUCCESS, check
-    from experience import Episode, Gist
+    from experience import Attempt, Episode, Gist
     tick, b, a, order = scene.tick, p.body, effect.body, effect.order
     old = prior_for(p, tick)
     new = prior_for(following, tick + 1)
@@ -80,7 +80,20 @@ def check_record(scene, p, following, effect):
     check(current)
     suspended = tuple(t for t in old.tasks if t.goal != r.considered)
     check(new.tasks == suspended + ((idea.work,) if idea.work else ()))
-    banned = set(p.mind.veto).union(urge.veto, idea.veto, r.review.objections)
+    selected = r.review.exchange
+    if selected:
+        check(r.considered == 'social' and selected in urge.exchanges and selected.peer in v.near)
+    check(all(c == selected for c in idea.rejected))
+    banned = set(p.mind.veto).union(urge.veto, idea.veto)
+    denied = {(c.verb, c.target, c.peer) for c in r.review.objections + idea.rejected}
+    inquiry = r.review.inquiry
+    if inquiry:
+        key = inquiry.attempted
+        records = [s for s in old.archive.attempts if (s.attempted.verb, s.attempted.target, s.attempted.peer)
+                   == (key.verb, key.target, key.peer)]
+        check(any(s.barrier for s in records) and inquiry.evidence == tuple(s.tick for s in records))
+    if r.review.objections:
+        check(inquiry and inquiry.axes and r.review.objections == (inquiry.attempted,))
     check(permit.stop == (permit.source == 'decline'))
     if permit.source == 'skill':
         check(permit.grant is None and old.record and old.record.considered == r.considered)
@@ -91,7 +104,7 @@ def check_record(scene, p, following, effect):
         check(current and path and path == idea.plan[:len(path)])
         check(not any(c.verb in ('take', 'give', 'offer') for c in path[1:]))
         if path[0].peer:
-            check(len(path) == 1 and (path[0].verb, path[0].peer) == (urge.proposal.verb, urge.proposal.peer))
+            check(len(path) == 1 and selected and (path[0].verb, path[0].peer) == (selected.verb, selected.peer))
     elif permit.source == 'impulse':
         path = permit.grant
         check(path == (urge.proposal,))
@@ -99,6 +112,8 @@ def check_record(scene, p, following, effect):
         check(permit.source == 'decline' and permit.grant == ())
         path = ()
     check(act.order == order and order.verb not in banned)
+    if path:
+        check(path[0].verb not in banned and (path[0].verb, path[0].target, path[0].peer) not in denied)
     if act.reason == 'approved':
         check(path and path[0] == order and act.skill == Skill(b.key, path, order, tick, tick))
         suffix = () if effect.outcome == 'blocked' else path[1:]
@@ -108,6 +123,11 @@ def check_record(scene, p, following, effect):
     check(new.skill == Skill(b.key, suffix, last_tick=tick))
     check(new.resistance == (Resistance(b.key, tick, path[0], act.reason)
                              if path and act.reason != 'approved' else None))
+    attempts = old.archive.attempts
+    if new.resistance or order.verb != 'wait':
+        readings = (b.hunger, b.thirst, b.tired, b.health)
+        attempts = (*attempts[-7:], Attempt(tick, path[0], readings, act.reason if new.resistance else ''))
+    check(new.archive.attempts == attempts)
     trace = Trace(tick, a.at, order.verb, effect.outcome, order.peer, r.expected)
     check(following.mind == replace(p.mind, past=(*p.mind.past[-3:], trace), inbox=effect.heard))
     check(r.expected in (SUCCESS[order.verb], 'blocked'))

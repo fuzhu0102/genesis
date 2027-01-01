@@ -171,6 +171,25 @@ class Planning(unittest.TestCase):
         t = deliberate(BODY, m, View(6, HERE, ((EAST, '*'),), ()), 'food', None, ())
         self.assertEqual(t.plan, (Choice('pick', EAST, reason='picked'), EAT))
 
+    def test_failed_handover_can_be_opposed_without_banning_another_peer(self):
+        from planning import deliberate, Thought
+        self.assertIn('rejected', Thought.__dataclass_fields__)
+        b = replace(BODY, bag=('fruit',))
+        v = View(4, HERE, ((HERE, '.'),), ('B', 'C'))
+        miss = Trace(2, HERE, 'give', 'blocked', 'C')
+        for peer in ('C', 'B'):
+            m = Mind(past=(miss, Trace(3, HERE, 'offer', 'offered', peer)))
+            candidate = Choice('give', peer=peer)
+            t = deliberate(b, m, v, 'social', None, ('give:blocked@0,0',), candidate)
+            if peer == 'C':
+                self.assertFalse(t.plan)
+                self.assertEqual(t.rejected, (candidate,))
+            else:
+                self.assertEqual(t.plan[0].peer, 'B')
+                self.assertFalse(t.rejected)
+        self.assertFalse(deliberate(b, Mind(), v, 'social', None, (), Choice('give', peer='C')).plan)
+        self.assertEqual(deliberate(b, Mind(), v, 'social', None, (), Choice('offer', peer='C')).plan[0].peer, 'C')
+
     def test_offer_is_not_transfer_and_can_be_reconsidered(self):
         from planning import deliberate
         b = replace(BODY, bag=('fruit',), hunger=1)
@@ -198,7 +217,7 @@ class Planning(unittest.TestCase):
             self.assertIsNone(t.work)
         m = Mind(inbox=('Z',), past=(Trace(4, HERE, 'take', 'blocked', 'Z'),))
         t = deliberate(BODY, m, View(5, HERE, (), ('Z',)), 'social', None, ())
-        self.assertIn('take', t.veto)
+        self.assertIn(Choice('take', peer='Z'), t.rejected)
         self.assertFalse(t.plan)
         self.assertIn('received', t.reason)
         self.assertIn('blocked', t.reason)

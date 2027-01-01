@@ -15,10 +15,37 @@ class Resistance:
 
 
 @dataclass(frozen=True)
+class Inquiry:
+    attempted: Choice
+    axes: tuple[str, ...]
+    evidence: tuple[int, ...]
+
+
+@dataclass(frozen=True)
 class Question:
     goal: str
-    objections: tuple[str, ...]
+    objections: tuple[Choice, ...]
     reason: str
+    exchange: Choice | None = None
+    inquiry: Inquiry | None = None
+
+
+def _inquire(b, target, samples):
+    # Compare the same attempt, independent of the wording of the protection.
+    action = Choice(target.verb, target.target, target.peer)
+    related = [s for s in samples if (s.attempted.verb, s.attempted.target, s.attempted.peer)
+               == (action.verb, action.target, action.peer)]
+    if not any(s.barrier for s in related):
+        return None, ()
+    axes, against = [], []
+    for i, name in enumerate(('hunger', 'thirst', 'tired', 'health')):
+        passed = {s.readings[i] for s in related if not s.barrier}
+        stopped = {s.readings[i] for s in related if s.barrier}
+        if passed and (max(passed) < min(stopped) or max(stopped) < min(passed)):
+            axes.append(name)
+            against.append(getattr(b, name) in stopped)
+    hypothesis = Inquiry(action, tuple(axes), tuple(s.tick for s in related))
+    return hypothesis, (action,) if against and all(against) else ()
 
 
 def consider(b: Body, m: Mind, v: View, urge: Impulse, tasks: tuple[Work, ...],
@@ -33,6 +60,18 @@ def consider(b: Body, m: Mind, v: View, urge: Impulse, tasks: tuple[Work, ...],
     if archive and (archive.owner != b.key or any(not 0 <= t.tick < v.tick for t in archive.episodes)):
         raise ValueError('unbound evidence')
     note = f'{refusal.attempted.verb}: {refusal.reason}；' if refusal else ''
+    samples = archive.attempts if archive else ()
+    if any(not previous < s.tick < v.tick for previous, s in zip((-1, *(x.tick for x in samples)), samples)):
+        raise ValueError('unordered motor feedback')
+    target = refusal.attempted if refusal else urge.proposal
+    inquiry, objections = _inquire(b, target, samples)
+    if inquiry:
+        note += f'尝试差异 {inquiry.axes or "未分清"}，未证实因果；'
+    exchanges = {(c.verb, c.peer): c for c in urge.exchanges if c.peer in v.near and c.verb not in urge.veto}
+    current = (urge.goal, exchanges.get((urge.proposal.verb, urge.proposal.peer)))
+
+    def question(goal, why, exchange=None):
+        return Question(goal, objections, note + why, exchange, inquiry)
     # Compare observed changes on separate axes. Revalue them in the present
     # body. A loss on one axis is not a universal ban on a particular verb.
     cases = {}
@@ -44,24 +83,26 @@ def consider(b: Body, m: Mind, v: View, urge: Impulse, tasks: tuple[Work, ...],
     for goal, verb, peer, source, delta in records:
         if not goal or goal not in urge.alternatives or verb in m.veto or verb == 'wait':
             continue
-        if peer and peer != urge.proposal.peer:
+        exchange = exchanges.get((verb, peer))
+        if peer and exchange is None:
             continue
         *relief, health = delta
         gain = sum(min(now, delta) for now, delta in zip((b.hunger, b.thirst, b.tired), relief))
-        cases.setdefault(goal, []).append((source, gain + 8 * health))
+        cases.setdefault((goal, exchange), []).append((source, gain + 8 * health))
     # Unknown means unpriced. Reopen an alternative after resistance, or when
     # there is personal evidence for both sides. No reason -> remedy mapping.
-    if cases and (refusal or urge.goal in cases):
+    if cases and (refusal or current in cases):
         values = {g: Fraction(sum(x for _, x in rows), len(rows)) for g, rows in cases.items()}
         alternative = max(values, key=values.get)
-        if values[alternative] > values.get(urge.goal, 0):
-            return Question(alternative, (), note + f'重估 {cases}；改想 {alternative}')
+        if values[alternative] > values.get(current, 0):
+            goal, exchange = alternative
+            return question(goal, f'重估 {cases}；改想 {goal}', exchange)
     if (urge.goal == 'explore' or urge.emotion == '戒备') and tasks:
         oldest = min(tasks, key=lambda t: (t.tick, t.goal))
-        return Question(oldest.goal, (), note + f'复核未决 #{oldest.tick}')
+        return question(oldest.goal, f'复核未决 #{oldest.tick}')
     if commitment and urge.goal == 'explore' and commitment in urge.alternatives:
-        return Question(commitment, (), note + '检查仍有前提的意图')
-    return Question(urge.goal, (), note + '保留眼前提议')
+        return question(commitment, '检查仍有前提的意图')
+    return question(urge.goal, '保留眼前提议', current[1])
 
 
 def retain(tasks: tuple[Work, ...], considered: str, unfinished: Work | None) -> tuple[Work, ...]:
