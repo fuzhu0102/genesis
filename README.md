@@ -8,7 +8,7 @@
 
 第一版设计已经写成，首批离线验证已结束。我们把这批结果留作比较新方案的基线。整体架构仍在讨论，仓库里还没有持续运行的世界，也没有接入任何真实个体。
 
-**第二批（B02）接续与连续性已进入[离线实验预检](experiments/b02/preflight.md)，尚未正式计分。** 得到新能力的是不是原来的决定者？如何发现未曾露面却受影响的个体？从[桥的反例](docs/continuity/decision-path.md)到[乙睡着的那一夜](research/b02/sleep.md)，先看哪些差别会被相同的结果掩盖。
+**第二批（B02）「接续与连续性」已完成[离线首轮核对](experiments/b02/wave01.md)。** 11 对材料的终局和过程记录完全相同，补上独立依据后，一边合规，另一边违规。即便如此，记录仍不足以证明原来的决定者还在。参见[桥的反例](docs/continuity/decision-path.md)与[乙睡着的那一夜](research/b02/sleep.md)。
 
 **[项目进展与研究地图 ↗](https://fuzhu0102.github.io/genesis/)** · [研究时间线](https://fuzhu0102.github.io/genesis/#timeline) · [Agent 状态 JSON](https://fuzhu0102.github.io/genesis/status.json) · [实验记录](experiments/final-v1/index.md) · [预览与维护](site/README.md)
 
