@@ -55,6 +55,25 @@ class CognitionBoard(unittest.TestCase):
             with self.assertRaises(ValueError):
                 dashboard.render(bad, ROOT, BASE)
 
+    def test_movement_and_thought_are_not_the_same_account(self):
+        html = dashboard.render(self.board, ROOT, BASE)
+        for term in ('习惯', '主动改向', '条件反射', '不替本人选目标', '静态接线'):
+            self.assertTrue(term in html, term)
+
+    def test_inspect_movement_without_inferring_purpose(self):
+        html = dashboard.render(self.board, ROOT, BASE)
+        self.assertTrue('同样往前走' in html)
+        self.assertTrue(BASE + 'research/habits.md' in html)
+        self.assertEqual([r['cause'] for r in self.board['movement']], ['原路线', '练习唤起', '主动改向', '条件停步'])
+        for row in self.board['movement']:
+            for text in (row['signal'], row['counterexample'], BASE + row['source']):
+                self.assertTrue(text in html, text)
+        for k, x in (('cause', '运动决定去哪里'), ('source', '../private'), ('signal', '')):
+            board = copy.deepcopy(self.board)
+            board['movement'][0][k] = x
+            with self.assertRaises(ValueError):
+                dashboard.render(board, ROOT, BASE)
+
     def test_autonomy_is_not_measured_by_survival(self):
         html = dashboard.render(self.board, ROOT, BASE)
         for term in ('演化的自主性', '生存率', '身体拦截', 'experiments/frame01/test_agenda.py'):
