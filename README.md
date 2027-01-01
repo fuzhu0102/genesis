@@ -8,7 +8,9 @@
 
 第一版设计已经写成，首批离线验证已结束。我们把这批结果留作比较新方案的基线。整体架构仍在讨论，仓库里还没有持续运行的世界，也没有接入任何真实个体。
 
-**[查看项目进展与研究地图 ↗](https://fuzhu0102.github.io/genesis/)** · [实验记录](experiments/final-v1/index.md) · [本地预览与维护](site/README.md)
+**第二批（B02）的主线是接续与连续性，尚未启动实验。** 得到新能力的是不是原来的决定者？如何发现未曾露面却受影响的个体？欢迎从[桥的反例](docs/continuity/decision-path.md)开始。
+
+**[项目进展与研究地图 ↗](https://fuzhu0102.github.io/genesis/)** · [研究时间线](https://fuzhu0102.github.io/genesis/#timeline) · [Agent 状态 JSON](https://fuzhu0102.github.io/genesis/status.json) · [实验记录](experiments/final-v1/index.md) · [预览与维护](site/README.md)
 
 ## 参与
 

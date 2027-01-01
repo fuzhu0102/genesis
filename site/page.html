@@ -7,6 +7,13 @@
   <title>创世计划 · Genesis — 研究进展与协作</title>
   <meta name="description" content="一个让个体各自生活、彼此影响的虚拟世界。了解创世计划的进展、离线实验、开放问题与参与方式。">
   <link rel="icon" href="$favicon">
+  <link rel="canonical" href="https://fuzhu0102.github.io/genesis/">
+  <link rel="alternate" type="application/json" href="$status_url" title="创世计划 · 项目状态">
+  <meta property="og:title" content="创世计划 · 如果你是下游的船夫呢？">
+  <meta property="og:description" content="一座没搭完的桥，三个没有共同视角的人。怎样让每一个实体的昨天接得上今天？">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://fuzhu0102.github.io/genesis/">
+  <meta property="og:image" content="https://fuzhu0102.github.io/genesis/river.webp">
   <style>$css</style>
 </head>
 <body id="top">
@@ -39,15 +46,19 @@ $icons
   </section>
   <div class="wrap">
     <section class="now" aria-labelledby="stage">
-      <div class="phase"><div class="eyebrow"><i></i> 当前阶段</div>
-        <h2 id="stage">$phase</h2><p>$summary</p></div>
+      <div class="phase"><div class="eyebrow"><i></i> $batch · 研究主线</div>
+        <h2 id="stage">$phase</h2><p>$summary</p><a class="text-link" href="#focus">看当前问题 $arrow</a></div>
       <div class="progress">
         <div class="line"><h3>B01 <span>离线分项核对</span></h3>
           <a href="#checks">查看记录 $arrow</a>
         </div>
         <div class="steps">$steps</div>
-        <p><b>$done 项已通过</b> · $pending 项待检验<span>资料更新 · $date</span></p>
+        <p><b>已结题 · $pairs 对符合预期</b> · P5 未启封<span>资料更新 · $date</span></p>
       </div>
+    </section>
+    <section id="focus" aria-label="当前问题">
+      <div class="refs"><b>现在最想弄清</b>$focus</div>
+      <p>$scope <a href="#timeline">为什么走到这一步？</a></p>
     </section>
     <section id="map" class="section">
       <div class="head">
@@ -87,19 +98,30 @@ $icons
     </div>
     <p class="deck">B01 使用事先写好的匿名片段。物理变化、可见记录、单次判断和结果核对各自独立，判断不会驱动下一次行动。</p>
     <div class="figures">
-      <div><strong>$done <small>/ $total</small></strong>已通过的分项</div>
+      <div><strong>$done <small>项</small></strong>离线分项通过</div>
       <div><strong>$pairs <small>对</small></strong>项目方已核对</div>
       <div><strong>$dev <small>项</small></strong>公开开发例</div>
     </div>
     $checks
-    <p class="note">以上为项目方报告。P1 至 P3 均非盲测。正式试题和独立答案没有公开，开发例不能复现正式验收。分项通过也不能证明身份连续或主观体验。</p>
+    <p class="note">以上为项目方报告。P1 至 P4 均非盲测。P5 的 16 对未启封，四类均未决。正式试题和独立答案没有公开，开发例不能复现正式验收。分项通过也不能证明身份连续或主观体验。</p>
     <div class="refs"><a href="$protocol">检查规程 $out</a><a href="$review">独立复核 $out</a><a href="$research">研究依据 $out</a></div>
   </section>
+  <section id="timeline"><div class="wrap section">
+    <div class="eyebrow">RESEARCH TIMELINE</div><h2>为什么从选择走到接续？</h2>
+    <ol class="timeline">$timeline</ol>
+  </div></section>
   <section class="wrap section" id="activity">
     <div class="head"><div><div class="eyebrow">03 &nbsp; / &nbsp; CHANGELOG</div><h2>项目动态</h2></div>
       <a href="$repo/commits/main/" class="text-link">全部提交 $out</a></div>
-    <p class="deck">最近合入的公开资料变更。文档或实现更新后，验收状态仍以实验记录为准。</p>
-    <ol class="changes">$history</ol>
+    <p class="deck">下方列出 GitHub 的协作动态，每类最多展示最近五条。议题中的反例和建议有待复核，代码检查也不能代替实验验收。</p>
+    $board
+    <h3 class="subhead">最近更新的资料与实现</h3>
+    <div class="board files">$recent</div>
+    <h3 class="subhead">主线变更</h3><ol class="changes">$history</ol>
+    <aside class="agent" id="agents"><h3>给开发者和 Agent</h3>
+      <p>先看当前问题和已有依据，再用编号找到相关讨论。状态文件与本页同步生成，保留来源、版本和未决项。</p>
+      <div class="refs"><a href="$status_url">项目状态 JSON $out</a><a href="$repo/blob/main/AGENTS.md">Agent 协作规则 $out</a><a href="$repo/blob/main/CONTRIBUTING.md">贡献指南 $out</a><a href="$repo/blob/main/site/README.md">数据说明 $out</a></div>
+    </aside>
   </section>
   <section id="join">
     <div class="wrap section">
@@ -129,6 +151,6 @@ $icons
     </div>
   </section>
 </main>
-<footer><div class="wrap"><span>创世计划 · GENESIS</span><span>资料版本 <a href="$repo/commit/$revision">$short</a> · $date</span><a href="#top">回到顶部 ↑</a></div></footer>
+<footer><div class="wrap"><span>创世计划 · GENESIS</span><span>资料版本 <a href="$repo/commit/$revision">$short</a> · $date</span><a href="$repo/tree/$revision/site">网站源码</a><a href="$repo/blob/main/LICENSE">AGPL-3.0-only</a><a href="#top">回到顶部 ↑</a></div></footer>
 <script>$script</script>
 </body></html>

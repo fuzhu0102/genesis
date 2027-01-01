@@ -22,8 +22,8 @@ class Links(HTMLParser):
 
 class SiteTests(unittest.TestCase):
     def setUp(self):
-        self.data = json.loads(build.read(build.HERE / "overview.json"))
-        self.topics = json.loads(build.read(build.HERE / "topics.json"))
+        self.data = json.loads(build.read(build.RECORDS / "overview.json"))
+        self.topics = json.loads(build.read(build.RECORDS / "topics.json"))
         self.readme = build.read(build.ROOT / "README.md")
         self.results = build.read(build.ROOT / build.RESULTS)
 
@@ -35,6 +35,8 @@ class SiteTests(unittest.TestCase):
         parser.feed(build.render())
         self.assertEqual(len(set(parser.ids)), len(parser.ids))
         for url in parser.urls:
+            if url == 'status.json':
+                continue
             if url.startswith("#"):
                 self.assertIn(url[1:], parser.ids)
             else:
@@ -51,6 +53,21 @@ class SiteTests(unittest.TestCase):
         self.assertIn("data:image/webp;base64,", html)
         self.assertNotIn('src="river.webp"', html)
         self.assertIn(self.data["phase"], html)
+
+    def test_settled_batch(self):
+        index = self.validate()
+        self.assertEqual(index['C5']['state'], 'checked')
+        self.assertEqual(sum(c.get('pairs', 0) for c in self.data['experiments']), 5283)
+        self.assertEqual(self.data['experiments'][-1]['status'], 'sealed')
+        html = build.render()
+        for text in ('5,283', '16 对未启封', '接续与连续性', 'P1 至 P4', 'AGPL-3.0-only'):
+            self.assertIn(text, html)
+        self.assertNotIn('项待检验', html)
+
+    def test_seal_drift(self):
+        self.results = self.results.replace('16 对留出材料未启封', '旧记录')
+        with self.assertRaisesRegex(ValueError, '留出'):
+            self.validate()
 
     def test_duplicate_id(self):
         self.topics.append(self.topics[0])

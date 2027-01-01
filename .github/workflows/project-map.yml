@@ -1,43 +1,52 @@
 name: Project map
-
 on:
-  push:
-    branches: [main]
-    paths:
-      - "site/**"
-      - "README.md"
-      - "docs/**"
-      - "experiments/**"
-      - "research/**"
-      - ".github/workflows/project-map.yml"
+  workflow_run:
+    workflows: [Public checks]
+    types: [completed]
+  issues:
+    types: [opened, edited, closed, reopened, labeled, unlabeled, milestoned, demilestoned, deleted, transferred]
+  milestone:
+    types: [edited, closed, opened, deleted]
+  schedule:
+    - cron: '23 3 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
+  issues: read
+  pull-requests: read
+  actions: read
 
 concurrency:
-  group: project-map-${{ github.ref }}
+  group: project-map-main
   cancel-in-progress: false
 
 jobs:
   build:
     if: github.ref == 'refs/heads/main' && github.repository == 'fuzhu0102/genesis'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 6
     steps:
+      # No PR checkout, cache or incoming artifacts. Only the protected main branch builds Pages.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: refs/heads/main
           fetch-depth: 0
           persist-credentials: false
-      - name: Check the public data and build the static site
+      - name: Check the reviewed research records
         run: |
-          python3 -m unittest discover -s site -p "test_*.py"
+          python3 -B -m unittest discover -s site -p 'test_*.py'
           node --check site/page.js
-          python3 site/build.py
+      - name: Build one public snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -B site/build.py --live --output "$RUNNER_TEMP/public"
+          test "$(jq -r .revision "$RUNNER_TEMP/public/status.json")" = "$(git rev-parse HEAD)"
+          test "$(ls -1A "$RUNNER_TEMP/public" | sort | xargs)" = 'index.html river.webp status.json'
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
-          path: site/_build
-
+          path: ${{ runner.temp }}/public
   deploy:
     needs: build
     runs-on: ubuntu-latest
@@ -49,24 +58,6 @@ jobs:
       name: github-pages
       url: ${{ steps.publish.outputs.page_url }}
     steps:
-      - name: Check that the maintainer enabled Pages via Actions
-        id: pages
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          status=$(curl --silent --show-error --output "$RUNNER_TEMP/pages.json" --write-out '%{http_code}' \
-            --header "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/pages")
-          case "$status" in
-            200) mode=$(jq -r .build_type "$RUNNER_TEMP/pages.json") ;;
-            404) mode=disabled ;;
-            *) echo "::error::Cannot check Pages (HTTP $status)"; exit 1 ;;
-          esac
-          if [ "$mode" = workflow ]; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::notice::Enable Settings → Pages → GitHub Actions, then run Project map on main."
-          fi
-      - name: Publish reviewed main
-        if: steps.pages.outputs.ready == 'true'
+      - name: Publish the static snapshot
         id: publish
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -122,7 +122,30 @@ details:target{box-shadow:0 0 0 2px var(--green)}
 .figures strong{display:block;color:var(--green);font:bold 32px/1.35 Consolas,monospace}
 .figures small{font:500 16px system-ui}
 .note{font-size:14px;margin:25px 0 14px;max-width:820px}
-#activity{border-top:1px solid var(--line)}
+.phase .text-link{margin-top:8px}
+#focus{padding:16px 0 20px;border-bottom:1px solid var(--line)}
+#focus p,.sync,.timeline p,.agent p,.board{font-size:14px}
+#focus a,.sync a,.timeline a,.board h3,.agent h3,.subhead{color:var(--green)}
+#focus a:hover,.sync a:hover,.timeline a:hover,.board a:hover{text-decoration:underline}
+#timeline,.agent{background:var(--soft)}
+.timeline{padding:0;display:grid;grid-template-columns:repeat(4,1fr);list-style:none;margin-top:36px}
+.timeline li{position:relative;border-top:2px solid #97b5a5;padding:18px 22px 0 0}
+.timeline li:before{content:"";position:absolute;top:-8px;left:0;background:var(--green);border:3px solid var(--soft);width:10px;height:10px;border-radius:50%}
+.timeline li:last-child:before{background:var(--accent)}
+.timeline h3,.board h3{font-size:17px;margin:7px 0 10px}
+.timeline a{display:inline-block;font-size:14px;margin-top:8px}
+.board{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin:14px 0;overflow-wrap:anywhere}
+.board>div,.agent{border:1px solid var(--line);border-radius:14px;padding:18px 22px}
+.board>div{background:#fffefa}
+.board ul{margin:0;padding:0;list-style:none}
+.board li{padding:9px 0;border-top:1px solid var(--line)}
+.board small{display:block;font-size:12px;color:var(--dim)}
+.files{grid-template-columns:repeat(3,minmax(0,1fr));font-size:13px}
+.agent,.subhead{margin-top:36px}
+.agent p{margin-top:8px}
+.sync,.changes{overflow-wrap:anywhere}
+@media(max-width:900px){.timeline{grid-template-columns:repeat(2,1fr);row-gap:28px}.files{grid-template-columns:1fr}}
+@media(max-width:680px){.board,.timeline{grid-template-columns:1fr}.board>div,.agent{padding:14px}.timeline{gap:0}.timeline li{border:0;border-left:2px solid #97b5a5;padding:0 0 22px 18px}.timeline li:before{top:5px;left:-9px}.timeline li:last-child{padding-bottom:0}}
 .changes{padding:0;list-style:none}
 .changes li{display:grid;gap:20px;grid-template-columns:120px 1fr auto;align-items:baseline;border-bottom:1px solid var(--line);padding:15px 0}
 time,code,footer{color:var(--dim);font-size:14px}

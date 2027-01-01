@@ -1,0 +1,46 @@
+name: Public checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, edited, closed]
+
+permissions:
+  contents: read
+
+jobs:
+  website:
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test the prospective merge and offline build
+        run: |
+          python3 -B -m unittest discover -s site -p 'test_*.py' -v
+          node --check site/page.js
+          python3 -B site/build.py --output "$RUNNER_TEMP/preview"
+          python3 -m json.tool "$RUNNER_TEMP/preview/status.json" > /dev/null
+  examples:
+    if: github.event_name == 'push' && github.repository == 'fuzhu0102/genesis'
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Public synthetic examples only (not formal verification)
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = $null
+          foreach ($test in 'devtest','p1_test','p2_devtest','p3_test','p4_test') {
+            python -I -S -B -X utf8 "experiments/b01/$test.py"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }

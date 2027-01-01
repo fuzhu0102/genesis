@@ -246,10 +246,12 @@
     "id": "C5",
     "title": "先看哪里",
     "question": "去窗边看一眼，值不值得花时间？",
-    "known": "纸面推演提出观察可能改变选择，也允许保留未知。",
-    "open": "主动观察究竟给选择增加了多少信息？",
-    "state": "design",
+    "known": "P4 中按条件查看比只看总表多看 16 次，多命中 4 次。付出时间但没读到标记的 8 次没有净增益。",
+    "open": "什么时候值得多看一眼？谁来决定这段时间值多少？",
+    "state": "checked",
     "sources": [
+      "experiments/b01/p4.md",
+      "experiments/final-v1/index.md",
       "docs/final-v1/histories.md",
       "docs/final-v1/runtime.md"
     ],
@@ -265,10 +267,12 @@
     "id": "C6",
     "title": "换地方和办法",
     "question": "到了新地方，还能用以前学过的办法吗？",
-    "known": "V1 有跨环境辨认和组合动作的设计与纸面推演。",
-    "open": "观察、记忆和动作组合各自能帮助多少？",
-    "state": "design",
+    "known": "P4 验证了第一步后可以拦下第二步，也发现某些旧记录在记忆目录中取回的机会为零。",
+    "open": "换到没有预先写好经历的环境，怎样判断该用旧办法还是重新探索？",
+    "state": "checked",
     "sources": [
+      "experiments/b01/p4.md",
+      "experiments/final-v1/index.md",
       "docs/final-v1/histories.md",
       "docs/final-v1/runtime.md"
     ],
