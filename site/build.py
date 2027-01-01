@@ -34,6 +34,7 @@ SOURCES = {
     "experiments/window_v2/README.md": "两窗修订与对照",
     "experiments/final-v1/protocol.md": "实验规程",
     "research/final-v1/index.md": "研究依据",
+    "research/b02/sleep.md": "乙睡着的那一夜",
 }
 RESULTS = "experiments/final-v1/index.md"
 
