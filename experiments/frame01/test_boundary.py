@@ -73,6 +73,26 @@ class Boundary(unittest.TestCase):
             finally:
                 db.close()
 
+    def test_storage_failure_does_not_publish_a_partial_frame(self):
+        from boundary import Journal
+        orders = {k: Choice('wait') for k in 'XY'}
+        results = {p.body.key: Effect(p.body, 'still', 0, orders[p.body.key])
+                   for p in fixture(1).people if p.body.health}
+        with tempfile.TemporaryDirectory(dir=HERE) as folder:
+            path = Path(folder) / 'synthetic.db'
+            with Journal(path, fixture()) as book:
+                db = sqlite3.connect(path)
+                try:
+                    original = db.execute('SELECT * FROM history').fetchall()
+                    db.execute("CREATE TRIGGER fail AFTER INSERT ON history BEGIN "
+                               "SELECT RAISE(FAIL, 'synthetic fault'); END")
+                    with self.assertRaisesRegex(sqlite3.IntegrityError, 'synthetic fault'):
+                        book.append(fixture(), fixture(1), orders, results)
+                    self.assertFalse(book._db.in_transaction)
+                    self.assertEqual(db.execute('SELECT * FROM history').fetchall(), original)
+                finally:
+                    db.close()
+
     def test_unjustified_delta(self):
         from boundary import Journal
         s = fixture(1)
@@ -83,6 +103,43 @@ class Boundary(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         book.append(fixture(), bad, {k: Choice('wait') for k in 'XY'},
                                     {p.body.key: Effect(p.body, 'still', 0, Choice('wait')) for p in s.people[:2]})
+
+    def test_blocked_attempt_still_needs_a_reachable_cell(self):
+        from boundary import Journal
+        before = Scene(0, ('.*.*',), (Person(Body('Q', (0, 0), 0, 0), Mind()),))
+        b = Body('Q', (0, 0), 0, 1)
+        for target in ((999, 0), (-1, 0), (0, 1), (3, 0), (0.5, 0), (True, 0)):
+            order = Choice('pick', target)
+            mind = Mind(past=(Trace(0, b.at, 'pick', 'blocked'),), curiosity=1,
+                        interest=1, places=((target, -2),))
+            after = Scene(1, before.rows, (Person(b, mind),))
+            with self.subTest(target=target), tempfile.TemporaryDirectory(dir=HERE) as folder:
+                path = Path(folder) / 'synthetic.db'
+                with Journal(path, before) as book:
+                    with self.assertRaisesRegex(ValueError, 'inconsistent history'):
+                        book.append(before, after, {'Q': order}, {'Q': Effect(b, 'blocked', 0, order)})
+                db = sqlite3.connect(path)
+                try:
+                    self.assertEqual(db.execute('SELECT tick FROM history').fetchall(), [(0,)])
+                finally:
+                    db.close()
+
+    def test_real_contention_keeps_both_impressions(self):
+        from boundary import Journal
+        before = Scene(0, ('.*.',), tuple(Person(Body(k, (x, 0), 0, 0), Mind())
+                                          for k, x in (('A', 0), ('B', 2))))
+        orders = {k: Choice('pick', (1, 0)) for k in 'AB'}
+        people, receipts = [], {}
+        for k, x, bag, result, gain in [('A', 0, ('fruit',), 'picked', 2),
+                                        ('B', 2, (), 'blocked', -2)]:
+            b = Body(k, (x, 0), 0, 1, bag)
+            m = Mind(past=(Trace(0, b.at, 'pick', result),), curiosity=1,
+                     interest=1, places=(((1, 0), gain),))
+            people.append(Person(b, m))
+            receipts[k] = Effect(b, result, 0, orders[k])
+        with tempfile.TemporaryDirectory(dir=HERE) as folder:
+            with Journal(Path(folder) / 'synthetic.db', before) as book:
+                book.append(before, Scene(1, ('.+.',), tuple(people)), orders, receipts)
 
     def test_double_receipt(self):
         from boundary import Journal

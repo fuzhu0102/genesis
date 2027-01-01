@@ -69,11 +69,16 @@ def check_delta(scene, following, before, after, orders, effects):
         check(a.at == (c.target if out == 'moved' else b.at))
         if out == 'moved':
             check(a.at not in occupied)
-        if c.target is not None and out != 'blocked':
+        if c.target is not None:
+            # A failed attempt still leaves a place impression, but claims no cell.
+            check(type(c.target) is tuple and len(c.target) == 2)
             x, y = c.target
+            check(type(x) is int and type(y) is int)
             check(0 <= y < len(scene.rows) and 0 <= x < len(scene.rows[0]))
-            check(distance(c.target, b.at) <= 1 and c.target not in claimed)
-            claimed.add(c.target)
+            check(distance(c.target, b.at) <= 1)
+            if out != 'blocked':
+                check(c.target not in claimed)
+                claimed.add(c.target)
             if out in TILES:
                 old, new = TILES[out]
                 check(scene.rows[y][x] == old)
