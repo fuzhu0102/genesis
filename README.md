@@ -8,7 +8,7 @@
 
 第一版设计已经写成，首批离线验证已结束。我们把这批结果留作比较新方案的基线。整体架构仍在讨论，仓库里还没有持续运行的世界，也没有接入任何真实个体。
 
-**第二批（B02）「接续与连续性」已完成[离线首轮核对](experiments/b02/wave01.md)。** 11 对材料的终局和过程记录完全相同，补上独立依据后，一边合规，另一边违规。即便如此，记录仍不足以证明原来的决定者还在。参见[桥的反例](docs/continuity/decision-path.md)与[乙睡着的那一夜](research/b02/sleep.md)。
+**第二批（B02）「接续与连续性」在研究[暂停时还有什么没做完](experiments/b02/checkpoint.md)。** 木料还在仓库，可能是分配尚未结束，也可能是已经决定留下。即使眼前状态相同，接下来该做的事也不同。参见[首轮核对](experiments/b02/wave01.md)、[桥的反例](docs/continuity/decision-path.md)与[乙睡着的那一夜](research/b02/sleep.md)。
 
 **[项目进展与研究地图 ↗](https://fuzhu0102.github.io/genesis/)** · [研究时间线](https://fuzhu0102.github.io/genesis/#timeline) · [Agent 状态 JSON](https://fuzhu0102.github.io/genesis/status.json) · [实验记录](experiments/final-v1/index.md) · [预览与维护](site/README.md)
 

@@ -39,6 +39,7 @@ SOURCES = {
     "experiments/b02/README.md": "B02 实验设计稿与开发数据",
     "experiments/b02/preflight.md": "B02 离线预检",
     "experiments/b02/wave01.md": "B02 首轮：记录相同，结论相反",
+    "experiments/b02/checkpoint.md": "B02 接续反例：哪件事还没做完？",
 }
 RESULTS = "experiments/final-v1/index.md"
 
