@@ -62,6 +62,8 @@ def validated(data, topics, readme, results):
     require(cids == [f"P{i}" for i in range(len(checks))], "分项编号应连续且不重复")
     for path in SOURCES:
         require((ROOT / path).is_file(), f"来源不存在 {path}")
+    for field in ('stage', 'architecture', 'world', 'question', 'experiment', 'scope'):
+        require(data['current'].get(field, '').strip(), f'缺少项目现状 {field}')
     require(data['current']['focus'] and set(data['current']['focus']) <= ids, '主线指向未知问题')
     require(data['phase'] in readme and data['current']['batch'] in readme, '主线与首页不同步')
     for step in data['timeline']:
@@ -145,15 +147,27 @@ def topic(t, index, checks):
 
 def group(g, n):
     key = g["id"]
-    state = {"部分验证": "checked", "局部设计": "design"}.get(g["status"], "open")
     return f"""
-    <a class="group" href="#area-{key}">
-      <div class="line">{icon(key)}<span class="tag {state}">{escape(g['status'])}</span></div>
-      <h3>{escape(g['name'])}</h3>
-      <b>{escape(g['question'])}</b>
-      <p>{escape(g['known'])}{escape(g['open'])}</p>
-      <div class="line"><small>{n} 个问题</small>{icon('arrow')}</div>
+    <a class="group" href="#area-{key}" data-area="{key}">
+      <h3><em>{key}</em>{escape(g['name'])}</h3>
+      <svg aria-hidden="true"><use href="#dir-{key}"/></svg>
+      <span>{escape(g['status'])} · {n} 题 {icon('arrow')}</span>
     </a>"""
+
+
+def introduction(g):
+    return f"""<div class="overview" data-area="{g['id']}" hidden>
+      <h3>{escape(g['question'])}</h3>
+      <p>{escape(g['known'])}{escape(g['open'])}</p>
+    </div>"""
+
+
+def proposal(title, prompts):
+    # Only public, static prompts go in the URL. Visitors write on GitHub.
+    return escape(REPO + '/issues/new?' + urlencode({
+        "title": title,
+        "body": prompts + "\n\n<!-- 请仅使用虚构情境和公开资料。 -->",
+    }))
 
 
 def check(c, topics):
@@ -193,16 +207,6 @@ def publish(standalone=False, activity=None):
     index = validated(data, topics, read(ROOT / "README.md"), read(ROOT / RESULTS))
     groups, checks = data["groups"], data["experiments"]
     counts = {g["id"]: sum(k.startswith(g["id"]) for k in index) for g in groups}
-    steps, nodes = [], []
-    for c in checks:
-        passed = "pairs" in c
-        dot = icon("tick") if passed else ""
-        status = "已通过" if passed else "未启封，未决"
-        steps.append(f'<a class="{"done" if passed else ""}" href="#{c["id"]}" '
-                     f'aria-label="{c["id"]} {escape(c["name"])} {status}">'
-                     f'<i>{dot}</i><b>{c["id"]}</b><span>{escape(c["name"])}</span></a>')
-    for g in groups:
-        nodes.append(f'<a href="#area-{g["id"]}">{icon(g["id"])}{escape(g["name"])}</a>')
     revision, date, changes = history()
     done = sum("pairs" in c for c in checks)
     names = {c["id"]: c["name"] for c in checks}
@@ -228,19 +232,28 @@ def publish(standalone=False, activity=None):
         recent.append(f'<div><h3>{link(REPO+"/tree/main/"+folder, label+" ↗")}</h3><ul>{links}</ul></div>')
     html = Template(read(HERE / "page.html")).substitute(
         board=progress.board(activity, revision), recent=''.join(recent), timeline=timeline,
-        batch=escape(current['batch']), scope=escape(current['scope']),
+        **{k: escape(current[k]) for k in ('stage', 'architecture', 'world', 'batch',
+                                          'question', 'experiment', 'scope')},
         focus=''.join(link('#'+k, k+' '+index[k]['title']) for k in current['focus']),
         status_url='https://fuzhu0102.github.io/genesis/status.json' if standalone else 'status.json',
         repo=REPO, logo=logo, icons=read(HERE / "icons.svg"), river=river,
         favicon="data:image/svg+xml;base64," + base64.b64encode(logo.encode()).decode(),
         css=read(HERE / "style.css"), script=read(HERE / "page.js"),
-        arrow=icon("arrow"), out=icon("out"), giticon=icon("git"),
+        directions=read(HERE / "directions.svg"), story=read(HERE / "story.svg"),
+        arrow=icon("arrow"), out=icon("out"), giticon=icon("git"), down=icon("down"),
+        draft=icon("draft"), study=icon("study"), ask=icon("ask"),
         search=icon("search"), chat=icon("chat"),
-        phase=escape(data["phase"]), summary=escape(data["summary"]),
+        phase=escape(data["phase"]),
+        missing=proposal('[E1] 桥边还漏了谁？',
+                         '河上有座桥 · E1 覆盖每个实体\n\n我想到的虚构角色是……\n\n桥变低后，改变了这件事……'),
+        literature=proposal('[E3] 怎样辨认原来的决定者？',
+                            '公开资料链接与段落：\n\n它能区分哪两种解释？\n\n还不能说明什么？'),
+        testing=proposal('[两窗修订] 比较观察代价',
+                         '参考 experiments/window_v2/README.md\n\n虚构输入和边界条件：\n\n预期结果和失败判据：\n\n计划改动的文件：'),
         count=len(topics), done=done,
         pairs=f'{sum(c.get("pairs", 0) for c in checks):,}', dev=sum(c.get("dev", 0) for c in checks),
         groups="".join(group(g, counts[g["id"]]) for g in groups),
-        steps="".join(steps), cycle=icon("arrow").join(nodes[:4]), support="".join(nodes[4:]),
+        introductions="".join(introduction(g) for g in groups),
         options="".join(f'<option value="{g["id"]}">{escape(g["name"])}</option>' for g in groups),
         states="".join(f'<option value="{k}">{v}</option>' for k, v in STATES.items()),
         topics="".join(topic(t, index, names) for t in topics),

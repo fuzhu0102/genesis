@@ -29,10 +29,14 @@ document.addEventListener("keydown", event => {
 
 const sections = all("nav a");
 function updateNav() {
-  const current = sections.filter(a => $(a.hash).getBoundingClientRect().top <= 125).pop();
+  const current = sections.filter(a => {
+    const section = $(a.hash);
+    return (!section.matches("details") || section.open) &&
+           section.getBoundingClientRect().top <= 125;
+  }).pop();
   const atBottom = scrollY + innerHeight >= document.documentElement.scrollHeight - 3;
   for (const a of sections) {
-    if (a === (atBottom ? sections.at(-1) : current)) a.setAttribute("aria-current", "location");
+    if (a === (atBottom && $("#activity").open ? sections.at(-1) : current)) a.setAttribute("aria-current", "location");
     else a.removeAttribute("aria-current");
   }
 }
@@ -40,27 +44,28 @@ window.addEventListener("scroll", updateNav, {passive: true});
 updateNav();
 
 const fields = new Map(topics.map(t => [t, t.textContent.toLowerCase()]));
-const featured = new Set(["A3","B2","C4","D2","E3","F2"]);
-const more = $("#more");
-let expanded = false;
+const directory = $("#directory");
+const tools = $(".tools");
+const focusLinks = $("#focus .refs");
+const focusIds = new Set(all("#focus a").map(a => a.hash.slice(1)));
+
 function filter() {
   const words = search.value.trim().toLowerCase().split(/\s+/);
-  const browse = !area.value && !state.value && !search.value.trim();
-  more.hidden = !browse;
-  more.textContent = expanded ? "收起，只看精选问题" : "展开全部 " + topics.length + " 个问题";
-  more.setAttribute("aria-expanded", String(expanded));
   let count = 0;
   for (const t of topics) {
-    t.hidden = (browse && !expanded && !featured.has(t.id)) ||
-               (area.value && area.value !== t.dataset.group) ||
+    const inArea = area.value === "focus" ? focusIds.has(t.id) : !area.value || area.value === t.dataset.group;
+    t.hidden = !inArea ||
                (state.value && state.value !== t.dataset.state) ||
                !words.every(word => /^[a-f]\d+$/.test(word) ? t.id.toLowerCase() === word : fields.get(t).includes(word));
     if (!t.hidden) count++;
   }
-  for (const a of all(".graph a")) {
-    a.classList.toggle("active", a.hash === "#area-" + area.value);
+  $("#focus").hidden = area.value !== "focus";
+  for (const intro of all(".overview")) intro.hidden = intro.dataset.area !== area.value;
+  for (const card of all(".group")) {
+    if (card.dataset.area === area.value && directory.open) card.setAttribute("aria-current", "true");
+    else card.removeAttribute("aria-current");
   }
-  $("#matches").textContent = (browse && !expanded ? "精选问题 · " : "显示 ") + count + " / " + topics.length + " 个问题";
+  $("#matches").textContent = count + " / " + topics.length + " 个问题";
   $("#empty").hidden = count > 0;
 }
 
@@ -70,40 +75,50 @@ function reset(group = "") {
   filter();
 }
 
+// Direct links, related questions and browser history must reveal all parents.
 function route() {
   setMenu(false);
   const id = location.hash.slice(1);
-  if (/^area-[A-F]$/.test(id)) {
-    reset(id.at(-1));
-    $(".tools").scrollIntoView();
-    area.focus({preventScroll:true});
-    return;
-  }
-  const target = document.getElementById(id);
+  let target = document.getElementById(id);
   if (!target) return;
-  if (target.matches("details")) {
-    if (target.hidden) reset(target.dataset.group);
-    target.open = true;
-    target.querySelector("summary").focus({preventScroll:true});
+  if (/^area-[A-F]$/.test(id)) {
+    directory.open = true;
+    reset(id.at(-1));
+    target = tools;
+  } else if (id === "directory" || id === "focus") {
+    reset(id === "focus" ? id : "");
+  } else if (target.hidden && target.dataset.group) {
+    reset(target.dataset.group);
   }
+  for (let panel = target.closest("details"); panel; panel = panel.parentElement.closest("details")) {
+    panel.open = true;
+  }
+  const control = target === tools ? area :
+                  target.matches("details") ? target.querySelector("summary") : target;
+  control.focus({preventScroll:true});
   target.scrollIntoView();
+  updateNav();
 }
 
-more.addEventListener("click", () => {
-  expanded = !expanded;
-  filter();
-  if (!expanded) $(".tools").scrollIntoView();
-});
-$(".tools").hidden = false;
+// Without JS, the focus links take readers directly to the unfiltered list.
+focusLinks.hidden = true;
+tools.hidden = false;
 filter();
 search.addEventListener("input", filter);
-for (const select of [area, state]) select.addEventListener("change", filter);
+state.addEventListener("change", filter);
+function setArea() {
+  filter();
+  const hash = area.value === "focus" ? "#focus" : area.value ? "#area-" + area.value : "#directory";
+  history.replaceState(null, "", hash);
+}
+area.addEventListener("change", setArea);
 $("#clear").addEventListener("click", () => {
-  expanded = false;
-  reset();
-  history.replaceState(null, "", "#connections");
+  search.value = state.value = area.value = "";
+  setArea();
   search.focus();
 });
+directory.addEventListener("toggle", filter);
+for (const panel of all(".drawer")) panel.addEventListener("toggle", updateNav);
 document.addEventListener("click", event => {
   const link = event.target.closest('a[href^="#"]');
   if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -114,17 +129,4 @@ document.addEventListener("click", event => {
   }
 });
 window.addEventListener("hashchange", route);
-const choices = all(".choices button");
-const voices = all(".voices article");
-function changeView(index) {
-  choices.forEach((button, i) => {
-    button.setAttribute("aria-pressed", String(i === index));
-    voices[i].hidden = i !== index;
-  });
-  $(".scene").style.backgroundPosition = ["78% 90%", "68% 60%", "100% 60%"][index];
-}
-choices.forEach((button, i) => button.addEventListener("click", () => changeView(i)));
-$(".choices").hidden = false;
-$(".scene").style.backgroundImage = 'url("' + $(".land").getAttribute("src") + '")';
-changeView(0);
 if (location.hash) route();

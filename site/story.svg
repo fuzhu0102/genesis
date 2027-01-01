@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="display:none">
+  <!-- Three original pixel-art scenes for the bridge thought experiment. -->
+  <symbol id="scene-roof" viewBox="0 0 200 128">
+    <g shape-rendering="crispEdges">
+      <path fill="#526b78" d="M0 0h200v128H0z"/>
+      <path fill="#798f95" d="M0 54h13v-8h11v-7h12v-8h13v7h9v8h12v7h10v15H0z"/>
+      <path fill="#6b8584" d="M67 60h12v-8h12v-8h10v-8h10v-7h10v7h12v9h10v8h10v12H67z"/>
+      <path fill="#415f5e" d="M0 76h12v-9h13v-7h12v-4h14v7h14v6h12v13H0zM125 73h10v-9h12v-8h13v-6h11v6h11v8h18v20h-75z"/>
+      <path fill="#5a7267" d="M0 91h200v37H0z"/>
+      <path fill="#9eb3a2" d="M0 106h200v22H0z"/>
+      <path fill="#4c7778" d="M0 115h200v13H0z"/>
+      <path fill="#a7cbca" d="M0 120h42v2H0zm65-3h31v2H65zm83 7h43v2h-43z"/>
+      <path fill="#263f3d" d="M4 78h6V55h5v23h7v24H4z"/>
+      <path fill="#2e5550" d="M0 49h9v-7h11v5h7v8h6v12h-9v8H3v-7H0z"/>
+      <path fill="#467469" d="M0 52h8v-5h10v4h7v8H0zm0 13h11v-5h9v4H9v6H0z"/>
+      <path fill="#62564d" d="M54 52h92v51H54z"/>
+      <path fill="#c6ad87" d="M61 61h78v42H61z"/>
+      <path fill="#947d63" d="M64 65h6v38h-6zm55 0h6v38h-6zM61 96h78v5H61z"/>
+      <path fill="#594c43" d="M51 56h98v8H51zM48 53h105v4H48z"/>
+      <path fill="#484445" d="M58 48h77v5H58zM64 43h64v5H64zM71 38h50v5H71zM79 34h34v4H79zM44 51h12v5H44zm102 0h12v5h-12z"/>
+      <path fill="#8a7866" d="M60 48h24v3H60zm31-6h20v3H91zm24 6h19v3h-19z"/>
+      <path fill="#e0b779" d="M130 46h7v6h-7zM132 51h5v5h-5z"/>
+      <path fill="#f1d39a" d="M72 69h20v19H72z"/>
+      <path fill="#8c674c" d="M80 69h4v19h-4zm-8 8h20v3H72z"/>
+      <path fill="#674f3f" d="M105 67h24v36h-24z"/>
+      <path fill="#b18e6c" d="M108 69h18v34h-18z"/>
+      <path fill="#92cbd4" d="M135 57h3v7h-3zm2 10h3v7h-3zm-2 10h3v7h-3z"/>
+      <path fill="#d4a875" d="M151 95h29v5h-29zm-2 6h33v5h-33zm5 6h29v5h-29z"/>
+      <path fill="#89694c" d="M153 98h27v2h-27zm-2 6h31v2h-31zm5 6h27v2h-27z"/>
+      <path fill="#ecc18e" d="M148 76h8v8h-8z"/>
+      <path fill="#293f3f" d="M146 74h12v4h-12zm1 10h10v15h-10z"/>
+      <path fill="#bc714e" d="M143 85h16v9h-16zm4 9h5v10h-5zm8 0h5v10h-5z"/>
+      <path fill="#c9e4e3" d="M14 11h2v8h-2zm20 8h2v8h-2zm27-8h2v8h-2zm17 11h2v7h-2zm31-11h2v8h-2zm25 9h2v8h-2zm24-12h2v8h-2zm24 14h2v8h-2zM6 34h2v8H6zm34-1h2v8h-2zm102 0h2v8h-2zm41 3h2v8h-2z"/>
+    </g>
+  </symbol>
+  <symbol id="scene-bridge" viewBox="0 0 200 128">
+    <g shape-rendering="crispEdges">
+      <path fill="#f5dec0" d="M0 0h200v128H0z"/>
+      <path fill="#f2a86c" d="M145 12h18v3h5v14h-5v4h-18v-4h-5V15h5z"/>
+      <path fill="#c8d6bd" d="M0 59h12v-8h11v-9h12v-9h12v-8h11v8h11v9h11v8h13v17H0z"/>
+      <path fill="#aec9b7" d="M70 64h12v-8h10v-9h11v-8h10v-9h13v8h10v9h10v8h11v13H70z"/>
+      <path fill="#7ea998" d="M0 72h13v-8h13v-7h13v-4h12v7h14v7h11v11H0zM133 70h12v-8h13v-9h12v-6h12v6h10v8h8v19h-67z"/>
+      <path fill="#5f8d78" d="M0 79h200v49H0z"/>
+      <path fill="#c3d8c1" d="M0 88h200v40H0z"/>
+      <path fill="#72aba0" d="M0 101h200v27H0z"/>
+      <path fill="#9dc9bd" d="M0 106h62v3H0zm110 6h52v3h-52zm-80 9h59v2H30zm132 0h38v2h-38z"/>
+      <path fill="#305d4c" d="M4 77h5V57h5v20h8v17H4zM176 78h5V54h5v24h9v18h-19z"/>
+      <path fill="#447b5a" d="M0 52h9v-6h12v5h7v7h7v11h-8v7H4v-6H0zM167 50h8v-6h12v5h8v8h5v13h-8v6h-21v-7h-4z"/>
+      <path fill="#6a9d72" d="M1 54h10v-5h8v5h8v4H1zm168 0h10v-5h8v5h9v4h-27z"/>
+      <path fill="#e2c4a0" d="M0 91h39v12H0zm164 0h36v12h-36z"/>
+      <path fill="#75654f" d="M35 91h130v9H35z"/>
+      <path fill="#ad8051" d="M39 87h122v7H39z"/>
+      <path fill="#d7a86d" d="M43 86h16v3H43zm21 0h16v3H64zm21 0h16v3H85zm21 0h16v3h-16zm21 0h16v3h-16zm21 0h10v3h-10z"/>
+      <path fill="#6b5947" d="M47 94h8v17h-8zm97 0h8v17h-8z"/>
+      <path fill="#d5b184" d="M15 83h22v4H15zm0 5h22v3H15z"/>
+      <path fill="#292f2a" d="M93 64h14v5H93zm3-4h8v4h-8z"/>
+      <path fill="#e4ad7d" d="M96 69h8v8h-8z"/>
+      <path fill="#345b55" d="M93 77h14v10H93z"/>
+      <path fill="#e0ad79" d="M88 78h5v5h-5zm19 0h6v5h-6z"/>
+      <path fill="#483c32" d="M95 84h5v4h-5zm7 0h5v4h-5z"/>
+      <path fill="#b78353" d="M110 77h27v5h-27z"/>
+      <path fill="#dfb176" d="M113 77h21v2h-21z"/>
+      <path fill="#f8edd3" d="M16 20h19v3H16zm8-4h20v3H24zm48 2h22v3H72zm8-4h15v3H80z"/>
+    </g>
+  </symbol>
+  <symbol id="scene-boat" viewBox="0 0 200 128">
+    <g shape-rendering="crispEdges">
+      <path fill="#f6e3c5" d="M0 0h200v128H0z"/>
+      <path fill="#f3b67b" d="M157 11h17v3h5v14h-5v4h-17v-4h-5V14h5z"/>
+      <path fill="#c2d5bd" d="M0 59h12v-8h11v-9h12v-9h12v-8h11v8h11v9h11v8h13v17H0z"/>
+      <path fill="#a3c3ae" d="M70 64h12v-8h10v-9h11v-8h10v-9h13v8h10v9h10v8h11v13H70z"/>
+      <path fill="#7da995" d="M0 72h13v-8h13v-7h13v-4h12v7h14v7h11v11H0zM133 70h12v-8h13v-9h12v-6h12v6h10v8h8v19h-67z"/>
+      <path fill="#628c76" d="M0 79h200v49H0z"/>
+      <path fill="#bdd6bd" d="M0 88h200v40H0z"/>
+      <path fill="#70a99d" d="M0 100h200v28H0z"/>
+      <path fill="#abd2c2" d="M0 106h30v2H0zm123 7h40v3h-40zm-90 10h58v2H33zm132-2h35v2h-35z"/>
+      <path fill="#315f4c" d="M4 77h5V57h5v20h8v17H4zM176 78h5V54h5v24h9v18h-19z"/>
+      <path fill="#467e5d" d="M0 52h9v-6h12v5h7v7h7v11h-8v7H4v-6H0zM167 50h8v-6h12v5h8v8h5v13h-8v6h-21v-7h-4z"/>
+      <path fill="#e0c3a0" d="M0 91h20v10H0zm153 0h47v10h-47z"/>
+      <path fill="#75614b" d="M104 91h63v9h-63z"/>
+      <path fill="#ac8050" d="M102 87h67v7h-67z"/>
+      <path fill="#d7a86d" d="M105 86h15v3h-15zm20 0h15v3h-15zm20 0h15v3h-15z"/>
+      <path fill="#6b5947" d="M110 94h8v18h-8zm44 0h8v18h-8z"/>
+      <!-- The mast and cargo are taller than the opening under the low bridge. -->
+      <path fill="#5b4937" d="M70 44h4v57h-4z"/>
+      <path fill="#efddbb" d="M74 49h23v5h4v22h-4v5H74z"/>
+      <path fill="#d7c29b" d="M74 77h23v4H74z"/>
+      <path fill="#f3a368" d="M106 77h5v5h-5zm5-6h4v5h-4zm-6-3h4v5h-4z"/>
+      <path fill="#95673e" d="M48 82h18v16H48z"/>
+      <path fill="#c9955e" d="M51 84h12v10H51z"/>
+      <path fill="#765239" d="M20 97h82v5h-4v5h-5v5H35v-5h-7v-5h-8z"/>
+      <path fill="#ad7a4d" d="M24 98h74v4H24zm12 6h55v3H36z"/>
+      <path fill="#293c37" d="M31 78h11v4H31zm2-4h7v4h-7z"/>
+      <path fill="#dca778" d="M33 82h7v7h-7z"/>
+      <path fill="#496b57" d="M31 89h11v9H31z"/>
+      <path fill="#e6b07d" d="M41 89h5v4h-5z"/>
+      <path fill="#f8eedc" d="M16 20h19v3H16zm8-4h20v3H24zm48 2h22v3H72zm8-4h15v3H80z"/>
+    </g>
+  </symbol>
+</svg>
