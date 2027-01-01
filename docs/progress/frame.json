@@ -1,15 +1,15 @@
 {
   "executed": false,
-  "milestone": "部件开发 → 静态接线 → 待批联试",
-  "now": "先分清各自能看见什么、想做什么，再核对谁有权改变世界。",
+  "milestone": "独立部件 → 整帧接线 → 待批联试",
+  "now": "行动和共同后果已有分项依据，下一步核对整帧记录与停步。",
   "intervention": "闭环未运行。负责人另批范围前，不接通执行入口。",
   "systems": [
-    {"id":"W","name":"共同世界与时间","state":"局部","done":"共享网格、坐标与时刻","gap":"无人处变化和争用","needs":[],"evidence":["experiments/frame01/frame.py"]},
-    {"id":"B","name":"身体与感知","state":"局部","done":"体力、背包与近处视野","gap":"行动代价","needs":["W"],"evidence":["experiments/frame01/test_frame.py"]},
-    {"id":"C","name":"心智与决策","state":"局部","done":"比较需要、偏好和否决","gap":"社会选择","needs":["B"],"evidence":["experiments/frame01/test_frame.py"]},
-    {"id":"M","name":"记忆与成长","state":"待接","done":"可给定过去与地点偏好","gap":"根据实际所得修正","needs":["C","W"],"evidence":["experiments/frame01/frame.py"]},
-    {"id":"S","name":"社会交互","state":"待接","done":"能发现近邻","gap":"表态和实际交付分离","needs":["B","C"],"evidence":["experiments/frame01/test_frame.py"]},
-    {"id":"J","name":"调度与持久化","state":"待建","done":"有整帧数据约定","gap":"全员调度和单一历史","needs":["W","M","S"],"evidence":["experiments/frame01/frame.py"]},
+    {"id":"W","name":"共同世界与时间","state":"单测","done":"昼夜、再生、采集与搭桥","gap":"长期资源平衡","needs":[],"evidence":["experiments/frame01/effects.py","experiments/frame01/test_effects.py"]},
+    {"id":"B","name":"身体与感知","state":"单测","done":"近处视野、食水、疲劳与受伤","gap":"长期生存压力","needs":["W"],"evidence":["experiments/frame01/frame.py","experiments/frame01/test_effects.py"]},
+    {"id":"C","name":"心智与决策","state":"单测","done":"独处时可探索、休息或放弃","gap":"是否反复卡在同一选择","needs":["B"],"evidence":["experiments/frame01/frame.py","experiments/frame01/test_frame.py"]},
+    {"id":"M","name":"记忆与成长","state":"单测","done":"近期细节会忘，地点印象另存","gap":"经历自然改变后续选择","needs":["C","W"],"evidence":["experiments/frame01/growth.py","experiments/frame01/test_effects.py"]},
+    {"id":"S","name":"社会交互","state":"单测","done":"表态后仍可不送，双方同意才交付","gap":"能否自发建立关系","needs":["B","C"],"evidence":["research/frame01.md","experiments/frame01/test_effects.py"]},
+    {"id":"J","name":"调度与持久化","state":"部分","done":"轮换处理同格争用","gap":"全员调度和单一历史","needs":["W","M","S"],"evidence":["experiments/frame01/effects.py"]},
     {"id":"O","name":"观察与管理","state":"待建","done":"站点可看静态样景","gap":"只读指标与整界停步","needs":["J"],"evidence":["experiments/frame01/README.md"]}
   ]
 }

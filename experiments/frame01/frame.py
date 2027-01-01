@@ -22,6 +22,7 @@ class Trace:
     at: Point
     action: str
     outcome: str
+    peer: str = ''
 
 
 @dataclass(frozen=True)
@@ -31,6 +32,9 @@ class Mind:
     past: tuple[Trace, ...] = ()
     curiosity: int = 0
     places: tuple[tuple[Point, int], ...] = ()
+    affinity: tuple[tuple[str, int], ...] = ()
+    inbox: tuple[str, ...] = ()
+    interest: int = 0
 
 
 @dataclass(frozen=True)
@@ -115,8 +119,17 @@ def choose(body: Body, mind: Mind, view: View) -> Choice:
 
     food = body.hunger + (3 if mind.focus == '果子' else 0)
     propose(body.tired + (10 if mind.focus == '休息' else 0), 'rest', 'fatigue')
-    if 'fruit' in body.bag:
+    if 'fruit' in body.bag and body.hunger:
         propose(food + 3, 'eat', 'hunger')
+    last = mind.past[-1] if mind.past else None
+    for peer in view.near:
+        regard = dict(mind.affinity).get(peer, 0)
+        if peer in mind.inbox and 'fruit' not in body.bag:
+            propose(body.hunger + regard, 'take', 'invitation', peer=peer)
+        if 'fruit' in body.bag:
+            offered = last and last.outcome == 'offered' and last.peer == peer
+            propose(mind.interest + regard + int(bool(offered)), 'give' if offered else 'offer',
+                    'share', peer=peer)
     places = dict(mind.places)
     for point, tile in sorted(view.tiles):
         d = distance(point, body.at)
@@ -136,9 +149,12 @@ def choose(body: Body, mind: Mind, view: View) -> Choice:
             continue
         # Expected benefit of getting closer, not a commitment to the next step.
         seek = max((food if kind == '*' else body.thirst for dest, kind in view.tiles
-                    if kind in '*~' and distance(dest, body.at) == 2
+                    if ((kind == '*' and 'fruit' not in body.bag and 'pick' not in mind.veto)
+                        or (kind == '~' and 'drink' not in mind.veto))
+                    and distance(dest, body.at) == 2
                     and distance(dest, point) == 1), default=0)
         cost = 12 if tile == '!' else 0
-        propose(max(mind.curiosity, seek - 1) + places.get(point, 0) - cost,
+        recent = sum(t.at == point for t in mind.past)
+        propose(max(mind.curiosity, seek - 1) + places.get(point, 0) - cost - recent,
                 'move', 'approach' if seek > mind.curiosity else 'explore', point)
     return max(options, key=lambda c: c.score)
