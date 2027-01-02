@@ -34,6 +34,8 @@ SOURCES = {
     "docs/concern.md": "查证的依据与个人关切的区别",
     "experiments/frame01/test_planning.py": "邻居摘果，找水的人要从头想吗？",
     "experiments/frame01/test_thread.py": "从手写整帧核对每个人的依据",
+    "research/experience_contrasts.md": "哪些旧经历需要分开想？",
+    "experiments/experience_contrasts/README.md": "两项合看才分得开的纸面检查",
     "research/cognition.md": "直觉与思考的分歧：纸面推演",
     "research/habits.md": "走惯的路，为什么还能改道？",
     "research/goal_formation.md": "没人布置任务，为什么仍会惦记？",

@@ -14,6 +14,7 @@
 
 ## 同一份记录能证明多少
 
+- [哪些旧经历需要分开想](experience_contrasts.md) → [缺项与共同解释](../experiments/experience_contrasts/README.md)。每件事单独看都说得通，合起来可能排除一种解释。
 - [共同资源会不会交两次](frame01.md)与[多方知情表](../docs/continuity/world-cases.md)：一人获准、双方同意、实际可行是不同的判断。前者涉及旧部件，后者是设计对照。
 - [睡眠与暂停](b02/sleep.md)、[人体研究与数值口径](b02/measures.md)和[汇总数据](b02/measures.csv)给出类比与限度。结合[静态反例](../experiments/b02/checkpoint.md)读[主体接续](../docs/continuity/subject.md)。不能用记录相符证明原主体延续，也不据此重启实验。
 
