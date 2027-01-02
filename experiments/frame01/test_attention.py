@@ -23,6 +23,42 @@ QUIET = Episode(5, 'wait', HERE, '.', 'still', -1, 'still', context=(True, True,
                 changes=(0, -1, 0, 0))
 
 
+class VisibleDistinction(unittest.TestCase):
+    def test_no_visible_occupant_is_not_the_same_as_a_visible_empty_bank(self):
+        from frame import Person, Scene, sense
+        bank = (0, 0)
+        for tick, place, health, visible, occupied, names in (
+                (6, bank, 6, True, True, ('A',)), (6, OTHER, 6, True, False, ('A',)),
+                (8, bank, 6, False, False, ()), (6, bank, 0, True, True, ())):
+            with self.subTest(tick=tick, place=place, health=health):
+                neighbour = Body('A', place, 0, 0, health=health)
+                view = sense(Scene(tick, ('.~..',), (Person(B, Mind()), Person(neighbour, Mind()))), 'B')
+                self.assertEqual((bank in dict(view.tiles), bank in view.occupied, view.near),
+                                 (visible, occupied, names))
+
+    def test_an_ordinary_drink_does_not_store_every_detail_in_sight(self):
+        from effects import Effect
+        from experience import remember
+        b = replace(B, tired=0)
+        order = replace(DRINK, reason='drank')
+        receipt = Effect(replace(b, tired=1, thirst=0), 'drank', 6, order)
+        tiles = (((0, 0), '.'), (POND, '~'), (HERE, '.'), (OTHER, '.'))
+        archives = []
+        for who, cell in (('A', (0, 0)), ('A', OTHER), ('C', (0, 0))):
+            view = View(6, HERE, tiles, (who,), (cell,))
+            archives.append(remember(Archive('B'), b, view, order, receipt, 'drank', 'water'))
+        self.assertEqual(archives[0].episodes[0].context, (True, False, True, True))
+        self.assertEqual(archives, [archives[0]] * 3)
+
+    def test_without_a_new_distinction_the_last_drink_wins(self):
+        from experience import anticipate
+        view = View(6, HERE, (((0, 0), '.'), (POND, '~'), (HERE, '.'), (OTHER, '.')), ('A',), ((0, 0),))
+        last = replace(EARLY, tick=5, expected='blocked', relief=1, changes=(0, 2, -1, 0))
+        for first in (EARLY, replace(MISS, tick=3, changes=(-1, 0, -1, 0))):
+            with self.subTest(first=first.outcome):
+                self.assertEqual(anticipate(Archive('B', (first, last)), view, DRINK), 'drank')
+
+
 class LostExplanation(unittest.TestCase):
     def test_the_first_surprise_may_already_rule_out_every_guess(self):
         middle = Episode(4, 'rest', HERE, '.', 'rested', 1, 'rested', context=(True, True, True, True),
@@ -57,6 +93,26 @@ class LostExplanation(unittest.TestCase):
 
 
 class SavedFailure(unittest.TestCase):
+    def test_a_different_probe_can_coexist_with_the_failed_explanation(self):
+        from continuity import _check_puzzles
+        from planning import Thought
+        old = agenda.Puzzle('B', 0, 3, DRINK, '~', (('hunger', True),))
+        other = agenda.Puzzle('B', 1, 1, Choice('drink', OTHER), '~',
+                              (('near', True), ('tired', False), ('hunger', False), ('thirst', True)))
+        gap = agenda.Unexplained('B', DRINK, '~', 0, (5,))
+        review = agenda.Question('probe', (), '', puzzles=(other,), released=(old,), probe=replace(other),
+                                 unexplained=gap)
+        urge = Impulse('B', 6, 'explore', Choice('wait'), (), (), '', '平静', alternatives=('rest', 'water'))
+        idea = Thought('B', 6, None, (Choice('drink', OTHER, reason='drank'),), (), '', topic='probe')
+        def inspect(q):
+            _check_puzzles(B, V, (old, other), (replace(MISS, expected='blocked'),), q, idea, urge, False)
+        inspect(review)
+        for bad in (replace(review, unexplained=None), replace(review, probe=old),
+                    replace(review, probe=replace(other, opened=True)),
+                    replace(review, probe=replace(other, latest=1.0))):
+            with self.subTest(review=bad), self.assertRaises(ValueError):
+                inspect(bad)
+
     def inspect(self, gap, events=(EARLY, MISS), prior=(), busy=True, released=None):
         from continuity import _check_puzzles
         from planning import Thought

@@ -408,9 +408,10 @@ def _check_puzzles(b, v, prior, events, review, idea, urge, busy, standing=(), g
     from invariants import SUCCESS, check
     names = ('near', 'tired', 'hunger', 'thirst')
     kinds = {'move': ('.', '*', '+', '='), 'drink': ('~',), 'build': ('~',), 'cut': ('T',), 'pick': ('*',)}
-    # Dates on both copies must survive serialisation as actual tick numbers.
+    # The chosen question can be stored separately from the list it came from.
+    selected = (review.probe,) if review.probe is not None else ()
     check(all(type(q.opened) is int and type(q.latest) is int
-              for group in (prior, review.released, review.puzzles) for q in group))
+              for group in (prior, review.released, review.puzzles, selected) for q in group))
     check(all(type(x.tick) is int for x in events))
     def valid(q):
         return q.owner == b.key and q.latest < v.tick - 1 and q.tile in kinds.get(q.action.verb, ())
@@ -625,6 +626,7 @@ def _check_decision(b, v, archive, draft, review, idea, visited=()):
         check(d is None and idea.held is None)
         return
     check(d and (d.topic, d.candidate, d.alternative) == (review.goal, idea.plan, draft))
+    check(all(date is None or type(date) is int for date in (d.precedent, d.progress)))
     check(d.refutes == review.refutes and (review.goal == 'probe' or not d.refutes))
     _check_addresses(d.candidate)
     if review.goal != 'social':

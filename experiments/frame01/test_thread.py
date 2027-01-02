@@ -134,6 +134,14 @@ class ThreadTests(unittest.TestCase):
             check_record(scene, p, Person(after, mind, following), Effect(after, 'still', 2, wait))
         with self.subTest(case='considered but deliberately passed up'):
             inspect()
+        # The selected copy can be changed independently of the surviving puzzle.
+        for date in (False, 0.0):
+            for field in ('opened', 'latest'):
+                probe = replace(case, **{field: date})
+                with self.subTest(probe=field, date=date), self.assertRaises(ValueError):
+                    inspect(q=replace(ask, probe=probe))
+            with self.subTest(probe_precedent=date), self.assertRaises(ValueError):
+                inspect(replace(t, decision=replace(d, precedent=date)))
         omitted = replace(ask, goal='explore', probe=None)
         for goal in ('explore', 'water'):
             with self.subTest(erased=goal), self.assertRaises(ValueError):
@@ -297,6 +305,8 @@ class ThreadTests(unittest.TestCase):
         for date in (False, 0.0):
             with self.subTest(retained_date=date), self.assertRaises(ValueError):
                 inspect(d, held, retained=replace(first, tick=date))
+            with self.subTest(ordinary_precedent=date), self.assertRaises(ValueError):
+                inspect(replace(d, precedent=date), held)
         with self.assertRaises(ValueError):
             inspect(d, held, retained=replace(first, at=(True, 0)))
         for target in ((True, 0), (1.0, 0), (1, False)):
@@ -341,6 +351,9 @@ class ThreadTests(unittest.TestCase):
             t = Thought(k, 1, None, (rest,), (), '', topic='rest', decision=judgement, held=held)
             continuity._check_decision(b, v, Archive(k, (progress,)), draft, q, t)
         inspect(d)
+        for date in (False, 0.0):
+            with self.subTest(progress_date=date), self.assertRaises(ValueError):
+                inspect(replace(d, progress=date))
         for wrong in (None, replace(d, progress=None), replace(d, mode='adopt'), replace(d, topic='water'),
                       replace(d, alternative=replace(draft, owner='L')), replace(d, candidate=(eat,))):
             with self.assertRaises(ValueError):
