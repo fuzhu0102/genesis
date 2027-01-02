@@ -73,6 +73,20 @@ class Boundary(unittest.TestCase):
             gate.release()
             self.assertEqual(gate.checkpoint(), not end)
 
+    def test_inactive_person_cannot_be_rewritten_with_equal_numbers(self):
+        # No activity or state transition is computed. A fresh, identical
+        # inert observation is allowed; changing a recorded type is not.
+        before = Person(Body('N', (0, 0), 0, 0, health=0), Mind())
+        start = Scene(0, ('.',), (before,))
+        after = Scene(1, ('.',), (replace(before),))
+        with tempfile.TemporaryDirectory(dir=HERE) as folder:
+            with Ledger(Path(folder) / 'inactive.db', start) as book:
+                for changed in (replace(before, body=replace(before.body, health=False)),
+                                replace(before, mind=replace(before.mind, interest=0.0))):
+                    with self.subTest(body=changed.body), self.assertRaises(ValueError):
+                        book.append(start, replace(after, people=(changed,)), {}, {})
+                book.append(start, after, {}, {})
+
     def test_one_history(self):
         orders = {k: Choice('wait') for k in 'XY'}
         results = {p.body.key: Effect(p.body, 'still', 0, Choice('wait')) for p in fixture(1).people if p.body.health}

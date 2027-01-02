@@ -5,7 +5,7 @@ from pathlib import Path
 import sqlite3
 from threading import Condition, Event
 
-from frame import Choice, Scene
+from frame import Choice, Person, Scene
 from effects import Effect
 from invariants import check_delta
 
@@ -101,7 +101,7 @@ class Stop:
         return self._stop.is_set()
 
 
-def encode(scene: Scene) -> str:
+def encode(scene: Scene | Person) -> str:
     return json.dumps(asdict(scene), sort_keys=True, allow_nan=False)
 
 
@@ -144,7 +144,10 @@ class Journal:
             if key in active:
                 if effects[key].body != after[key].body or orders[key].verb in before[key].mind.veto:
                     raise ValueError('invalid decision or receipt')
-            elif before[key] != after[key]:
+            # Even an equal replacement can change a saved boolean to 1.
+            # The normal inactive path keeps the original immutable person.
+            elif before[key] is not after[key] and (before[key] != after[key] or
+                                                    encode(before[key]) != encode(after[key])):
                 raise ValueError('inactive record changed')
         check_delta(previous, following, before, after, orders, effects, self.rules)
         events = json.dumps({'orders': {k: asdict(v) for k, v in orders.items()},

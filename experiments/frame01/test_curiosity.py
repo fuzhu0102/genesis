@@ -89,7 +89,7 @@ class Curiosity(unittest.TestCase):
         self.assertEqual(result.puzzles, (replace(right, opened=5),))
 
     def test_the_last_guess_can_be_refuted_by_an_ordinary_attempt(self):
-        # Current limitation: no competing prediction, hence no dedicated probe.
+        # A guess by itself supplies no dated evidence of a practical use.
         single = agenda.Puzzle(K, 0, 3, Choice('drink', L), '~', (('hunger', True),))
         for hunger in (0, 1):
             quiet = agenda.consider(replace(B, hunger=hunger), Mind(), V, EXPLORE, (), '', None,

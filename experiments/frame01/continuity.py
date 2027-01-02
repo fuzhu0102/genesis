@@ -78,6 +78,12 @@ def prior_for(p: Person, tick: int) -> Thread:
     if (any(not grid_point(e.at) for e in t.archive.episodes)
             or any(not grid_point(trace.at) for trace in p.mind.past)):
         raise ValueError('invalid personal history location')
+    # Equality alone accepts 1 in place of True. A dated observation would
+    # then cease to qualify as evidence on the next review. () means unknown.
+    for e in t.archive.episodes:
+        if (type(e.context) is not tuple or e.context and
+                (len(e.context) != 4 or any(type(flag) is not bool for flag in e.context))):
+            raise ValueError('invalid personal history context')
     for work in t.tasks:
         _check_saved(work, key, tick)
     if r.thought.pending:
@@ -295,8 +301,54 @@ def _check_inhibition(b, v, archive, reported):
     check(reported == (Flinch(b.key, v.tick, source.at, source.tick) if source else None))
 
 
-def _check_probe_priority(b, v, events, gists, standing, urge, review):
-    """A documented improvement can preempt an otherwise available probe."""
+def _check_free_impulse(b, mind, v, urge):
+    """Check sources of a free proposal, not the ranking of the alternatives."""
+    from frame import distance
+    from invariants import check
+    danger = (b.at, '!') in v.tiles
+    far = [(at, tile) for at, tile in v.tiles if distance(at, b.at) == 2]
+    ordinary = set()
+    local = {'rest': 'rest', 'drink': 'water', 'eat': 'food', 'pick': 'food'}
+    for verb, at, peer in _cue_subjects(b, mind, v):
+        if verb in mind.veto:
+            continue
+        if verb != 'move':
+            target = at if verb in ('drink', 'pick') else None
+            ordinary.add((local.get(verb, 'social'), Choice(verb, target, peer)))
+            continue
+        if danger:
+            ordinary.add(('shelter', Choice('move', at)))
+        # A step can be labelled for a resource one square beyond it.
+        # Equal pressure keeps the first label in the person's view.
+        visits = sum(t.at == at for t in mind.past[-4:])
+        labels = [(3 - visits, 'explore')]
+        for dest, tile in far:
+            if distance(at, dest) != 1:
+                continue
+            if tile == '*' and 'fruit' not in b.bag and 'pick' not in mind.veto:
+                labels.append((b.hunger, 'food'))
+            if tile == '~' and 'drink' not in mind.veto:
+                labels.append((b.thirst, 'water'))
+        ordinary.add((max(labels, key=lambda pair: pair[0])[1], Choice('move', at)))
+    goals = {goal for goal, _ in ordinary}
+    exchanges = {action for _, action in ordinary if action.peer}
+    check(len(urge.alternatives) == len(goals) and set(urge.alternatives) == goals)
+    check(len(urge.exchanges) == len(exchanges) and set(urge.exchanges) == exchanges)
+    # Waiting for a route does not add a directly available alternative.
+    ordinary.add(('shelter' if danger else 'explore', Choice('wait')))
+    if not danger:
+        for _, tile in far:
+            if tile == '~' and b.thirst > 1 and 'drink' not in mind.veto:
+                ordinary.add(('water', Choice('wait')))
+            if (tile == '*' and b.hunger > 1 and 'fruit' not in b.bag
+                    and not {'pick', 'eat'}.intersection(mind.veto)):
+                ordinary.add(('food', Choice('wait')))
+    c = urge.proposal
+    check((urge.goal, Choice(c.verb, c.target, c.peer)) in ordinary)
+
+
+def _check_free_topic(b, v, events, gists, standing, urge, review, can_probe):
+    """A better option outranks a probe; without either, keep the proposal."""
     from invariants import check
     totals = {}
     history = [(e.goal, e.verb, e.peer, e.changes) for e in events]
@@ -311,12 +363,40 @@ def _check_probe_priority(b, v, events, gists, standing, urge, review):
         amount = min(b.hunger, h) + min(b.thirst, w) + min(b.tired, t) + 8 * hp
         total, count = totals.get((goal, exchange), (0, 0))
         totals[goal, exchange] = total + amount, count + 1
-    base, n = totals.get(('explore', None), (0, 0))
+    c = urge.proposal
+    current = (urge.goal, Choice(c.verb, peer=c.peer) if c.peer else None)
+    base, n = totals.get(current, (0, 0))
     winner = None
     for key, (value, size) in totals.items():
         if n and value * n > base * size:
             winner, base, n = key, value, size
-    check((review.goal, review.exchange) == winner if winner else review.probe is not None)
+    if winner or not can_probe:
+        check((review.goal, review.exchange) == (winner or current))
+    else:
+        check(review.probe is not None)
+
+
+def _refuting_receipt(b, v, events, puzzle):
+    """Audit an extrapolation against dated uses, without consulting the agenda."""
+    from invariants import SUCCESS
+    (axis, positive), = puzzle.guesses
+    index = ('near', 'tired', 'hunger', 'thirst').index(axis)
+    current = (bool(v.near), bool(b.tired), bool(b.hunger), bool(b.thirst))
+    action = puzzle.action
+    witnessed = False
+    for e in events:
+        if e.peer or (e.verb, e.at, e.tile) != (action.verb, action.target, puzzle.tile):
+            continue
+        if e.tick > puzzle.latest or e.context == current:
+            return ''
+        if e.tick == puzzle.latest:
+            if (not e.goal or e.goal == 'probe' or not any(e.changes) or len(e.context) != 4
+                    or any(type(x) is not bool for x in e.context)):
+                return ''
+            witnessed = e.outcome == ('blocked' if e.context[index] != positive else SUCCESS[action.verb])
+    if not witnessed:
+        return ''
+    return SUCCESS[action.verb] if current[index] != positive else 'blocked'
 
 
 def _check_puzzles(b, v, prior, events, review, idea, urge, busy, standing=(), gists=()):
@@ -361,11 +441,13 @@ def _check_puzzles(b, v, prior, events, review, idea, urge, busy, standing=(), g
     check(review.puzzles == tuple(pending.values()) and review.released == closed)
     q = review.probe
     check((review.goal == 'probe') == (q is not None))
-    if busy or urge.goal != 'explore':
+    if not q or len(q.guesses) != 1:
+        check(review.refutes == '')
+    if busy:
         check(q is None)
         return
     observed = dict(zip(names, (bool(v.near), bool(b.tired), bool(b.hunger), bool(b.thirst))))
-    def split(p):
+    def opportunity(p):
         c = p.action
         if (p.latest >= v.tick - 1 or c.verb in standing or c in review.objections
                 or distance(b.at, c.target) > 1 or (c.target, p.tile) not in v.tiles
@@ -373,20 +455,28 @@ def _check_puzzles(b, v, prior, events, review, idea, urge, busy, standing=(), g
                 or (c.verb == 'move' and (c.target == b.at or urge.flinch and urge.flinch.at == c.target))
                 or (c.verb == 'pick' and 'fruit' in b.bag) or (c.verb == 'cut' and 'wood' in b.bag)
                 or (c.verb == 'build' and 'wood' not in b.bag)):
-            return 0, 1
+            return None
         n = len(p.guesses)
         agree = sum(observed[name] == sign for name, sign in p.guesses)
-        return min(agree, n - agree), n
-    if any(split(p)[0] for p in review.puzzles):
-        _check_probe_priority(b, v, events, gists, standing, urge, review)
+        if 0 < agree < n:
+            return min(agree, n - agree), n, ''
+        if n == 1 and (receipt := _refuting_receipt(b, v, events, p)):
+            return 0, 1, receipt
+        return None
+    candidates = {}
+    if urge.goal == 'explore':
+        candidates = {p: item for p in review.puzzles if (item := opportunity(p)) is not None}
+    # An old puzzle still requires a supported topic, even if all guesses
+    # agree, the site is out of reach, or the last guess was just refuted.
+    if prior or candidates:
+        _check_free_topic(b, v, events, gists, standing, urge, review, bool(candidates))
     if q is None:
         return
-    check(q in review.puzzles and not review.exchange)
+    check(q in candidates and not review.exchange)
     check(not idea.work and not idea.held and not idea.rejected and idea.topic == review.goal)
-    score, size = split(q)
-    check(score > 0)
-    for p in review.puzzles:
-        other, total = split(p)
+    score, size, contrary = candidates[q]
+    check(review.refutes == contrary)
+    for p, (other, total, _) in candidates.items():
         check((other * size, -p.opened) <= (score * total, -q.opened))
     c = q.action
     check(idea.plan == (() if c.verb in idea.veto else (Choice(c.verb, c.target, reason=SUCCESS[c.verb]),)))
@@ -519,6 +609,7 @@ def _check_decision(b, v, archive, draft, review, idea, visited=()):
         check(d is None and idea.held is None)
         return
     check(d and (d.topic, d.candidate, d.alternative) == (review.goal, idea.plan, draft))
+    check(d.refutes == review.refutes and (review.goal == 'probe' or not d.refutes))
     _check_addresses(d.candidate)
     if review.goal != 'social':
         check(not idea.work)
@@ -537,12 +628,19 @@ def _check_decision(b, v, archive, draft, review, idea, visited=()):
         check(d.precedent == (ref.tick if ref else None))
         readings = {'near': v.near, 'tired': b.tired, 'hunger': b.hunger, 'thirst': b.thirst}
         misses = sum(bool(readings[name]) != sign for name, sign in q.guesses)
-        check(0 < misses < len(q.guesses))
+        if len(q.guesses) == 1:
+            check(ref and d.refutes and d.refutes == _refuting_receipt(b, v, archive.episodes, q))
+            # Reconstruct agreement from the current reading and actual receipt,
+            # not from the action label or the forecast made before that receipt.
+            weak = (misses == 1) == (ref.outcome == 'blocked')
+        else:
+            check(not d.refutes and 0 < misses < len(q.guesses))
+            weak = ref and ref.outcome == 'blocked' and 2 * misses > len(q.guesses)
         costly = False
-        if ref and ref.outcome == 'blocked':
+        if ref:
             h, w, t, hp = ref.changes
             costly = hp < 0 or (h < 0 and b.hunger > 0) or (w < 0 and b.thirst > 0) or (t < 0 and b.tired > 0)
-        check(d.mode == ('pass' if costly and 2 * misses > len(q.guesses) else 'adopt'))
+        check(d.mode == ('pass' if costly and weak else 'adopt'))
         return
     matches = [e for e in archive.episodes if (e.verb, e.at, e.peer) == (first.verb, target, first.peer)
                and e.goal == review.goal and (e.at, e.tile) in v.tiles]
@@ -629,8 +727,11 @@ def check_record(scene, p, following, effect):
     draft, routine, path = r.prepared, urge.routine, permit.grant
     brake = urge.flinch
     _check_inhibition(b, v, old.archive, brake)
-    _check_puzzles(b, v, old.record.review.puzzles if old.record else (), old.archive.episodes,
-                   r.review, idea, urge, bool(old.tasks or draft.aim or old.resistance), p.mind.veto, old.archive.gists)
+    prior = old.record.review.puzzles if old.record else ()
+    busy = bool(old.tasks or draft.aim or old.resistance)
+    if prior and not busy:
+        _check_free_impulse(b, p.mind, v, urge)
+    _check_puzzles(b, v, prior, old.archive.episodes, r.review, idea, urge, busy, p.mind.veto, old.archive.gists)
     if r.review.probe:
         c = r.review.probe.action
         x, y = c.target

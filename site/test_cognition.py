@@ -101,8 +101,33 @@ class CognitionBoard(unittest.TestCase):
     def test_one_remaining_explanation_is_a_limit_not_a_conclusion(self):
         gap = self.board['cognition'][0]['gap']
         html = dashboard.render(self.board, ROOT, BASE)
-        for phrase in ('只剩一种猜想', '不能主动', '反证'):
+        for phrase in ('只剩一种猜想', '不能主动', '反证', '同一情境'):
             self.assertTrue(phrase in gap and phrase in html, phrase)
+        for phrase in ('不渴', '行动前', '反例', '亲历'):
+            self.assertTrue(phrase in self.board['cognition'][0]['known'] and phrase in html, phrase)
+        self.assertIn(BASE + 'experiments/frame01/test_challenge.py', html)
+
+    def test_an_unseen_path_changes_a_guess_prediction_not_the_stored_guess(self):
+        text = self.board['intervention']
+        html = dashboard.render(self.board, ROOT, BASE)
+        for term in ('岔路', '同一个猜想', '看见邻居', '纸面推演', '未联试'):
+            self.assertTrue(term in text and term in html, term)
+        self.assertFalse(self.board['executed'])
+
+    def test_why_someone_drank_needs_more_than_matching_labels(self):
+        html = dashboard.render(self.board, ROOT, BASE)
+        record = next(item for item in self.board['cognition'] if item['name'] == '主体接续')
+        for term in ('解渴', '提议', '布尔', '不重算', '没有查证机会', '改题', '比较依据'):
+            self.assertTrue(term in record['known'] + record['gap'] and term in html, term)
+        self.assertIn('experiments/frame01/test_challenge.py', record['evidence'])
+
+    def test_counterexample_is_not_just_a_label_on_a_retry(self):
+        story = self.board['cognition'][0]['known']
+        html = dashboard.render(self.board, ROOT, BASE)
+        for term in ('同样累', '猜想和亲历', '采纳', '这次不试'):
+            self.assertTrue(term in story and term in html, term)
+        for term in ('纸面推演', '未联试'):
+            self.assertTrue(term in self.board['intervention'] and term in html, term)
 
     def test_movement_and_thought_are_not_the_same_account(self):
         html = dashboard.render(self.board, ROOT, BASE)

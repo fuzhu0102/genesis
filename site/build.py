@@ -23,6 +23,8 @@ SOURCES = {
     "experiments/frame01/test_adoption.py": "值得再试，也可以这次不试吗？",
     "experiments/frame01/test_control.py": "本人反对的是哪一步？",
     "experiments/frame01/test_curiosity.py": "同一片水面，各自想查什么？",
+    "experiments/frame01/test_challenge.py": "不渴时，怎样给最后的猜想找反例？",
+    "docs/concern.md": "查证的依据与个人关切的区别",
     "experiments/frame01/test_planning.py": "邻居摘果，找水的人要从头想吗？",
     "experiments/frame01/test_thread.py": "从手写整帧核对每个人的依据",
     "research/cognition.md": "直觉与思考的分歧：纸面推演",
