@@ -16,6 +16,8 @@
 
 ## B02 研究候选
 
+[哪些时点必须放在一起想](experience_contrasts/README.md)用匿名旧片段寻找不能合并的频数表，列出能区分两种解释的缺项组合。[研究范围](../research/experience_contrasts.md)仅限资料里的差异，不决定本人要不要查证。
+
 [两次经历之间的联系](associations/README.md)用独立手填的个人记录查找共同线索，另有四份各自取材的纸面检验。[研究依据](../research/associations.md)说明为什么能找到关联仍不能证明本人愿意行动。未接入 Frame 02。
 
 ## B02 旧工程与暂停路线
