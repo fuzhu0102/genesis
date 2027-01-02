@@ -19,6 +19,7 @@ REPO = progress.REPO
 STATES = {"checked": "部分验证", "design": "已有设计", "open": "尚待解决"}
 SOURCES = {
     "docs/authority.md": "决定权重审：从候选到存档",
+    "docs/architecture.md": "现行架构总纲：世界、身体与心智怎样分工",
     "experiments/frame02/README.md": "个人观察、记事与事前预测的独立检查",
     "research/forecast.md": "预期为何改变？线索配对、反证与局限",
     "experiments/frame01/README.md": "世界骨架与独立检查",
@@ -242,7 +243,8 @@ def publish(standalone=False, activity=None):
     frame = json.loads(read(RECORDS / 'frame.json'))
     feed = dict(schema_version=1, repository=REPO, revision=revision, revision_date=date,
                 source_root=f'{REPO}/blob/{revision}/', license='AGPL-3.0-only',
-                guidelines=[f'{REPO}/blob/main/{p}' for p in ('AGENTS.md', 'CONTRIBUTING.md', 'docs/pitfalls.md')],
+                guidelines=[f'{REPO}/blob/main/{p}' for p in
+                            ('AGENTS.md', 'CONTRIBUTING.md', 'docs/architecture.md', 'docs/pitfalls.md')],
                 rules='只用公开合成材料。讨论和合并不授予实验、部署或身份接入许可。',
                 baseline=dict(batch='B01', status='closed', pairs=sum(c.get('pairs',0) for c in checks),
                               held=checks[-1]['held'], public_examples=sum(c.get('dev',0) for c in checks)),

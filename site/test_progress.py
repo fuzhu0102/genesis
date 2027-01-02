@@ -30,10 +30,17 @@ class Progress(unittest.TestCase):
             self.assertNotIn('<script', page.lower())
             source = 'experiments/frame01/README.md'
             personal = 'experiments/frame02/README.md'
-            self.assertEqual(doc['timeline'][-1]['source'], personal)
+            architecture = 'docs/architecture.md'
+            sources = [s['source'] for s in doc['timeline']]
+            self.assertIn(personal, sources)
+            self.assertIn(architecture, sources)
+            self.assertLess(sources.index(personal), sources.index(architecture))
+            self.assertIn(f'{build.REPO}/blob/main/{architecture}', doc['guidelines'])
             self.assertIn('旧链路仅留文本反例', next(s['text'] for s in doc['timeline']
                                                if s['title'] == '究竟是谁决定采纳？' and s['source'] == source))
             topics = {t['id']: t for t in doc['topics']}
+            for topic in ('C3', 'C4', 'D1', 'E3'):
+                self.assertIn(architecture, topics[topic]['sources'])
             for topic in ('C3', 'C4', 'D1'):
                 self.assertIn(personal, topics[topic]['sources'])
             for topic in ('C3', 'C4'):

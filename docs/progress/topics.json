@@ -207,10 +207,11 @@
     "title": "想起与采纳",
     "question": "想起一段灯声，就一定想再去听吗？",
     "known": "同一份休息方案，旧核对器接受采纳，却拒绝暂缓。旧链已隔离。新估计器能分别列出同一动作的直接经验、类比和未分配份额；暂时没有人用它作决定。",
-    "open": "本人如何在发令前比较后果并作出取舍？如何只核对本人实际作出的决定，不替它选择？",
+    "open": "本人怎样借助通用模型，在发令前结合经历和预测作出取舍？如何发现模型只在顺从请求者，或核对程序替本人作了决定？",
     "state": "open",
     "sources": [
       "docs/authority.md",
+      "docs/architecture.md",
       "experiments/frame02/README.md",
       "research/forecast.md",
       "research/choice.md",
@@ -244,6 +245,7 @@
     "state": "open",
     "sources": [
       "docs/authority.md",
+      "docs/architecture.md",
       "experiments/frame02/README.md",
       "research/forecast.md",
       "research/cognition.md",
@@ -339,6 +341,7 @@
     "state": "design",
     "sources": [
       "docs/authority.md",
+      "docs/architecture.md",
       "experiments/frame02/README.md",
       "docs/continuity/decision-path.md",
       "experiments/frame01/README.md"
@@ -467,6 +470,7 @@
     "state": "open",
     "sources": [
       "docs/continuity/subject.md",
+      "docs/architecture.md",
       "experiments/b02/wave01.md",
       "experiments/b02/preflight.md",
       "experiments/b02/README.md",

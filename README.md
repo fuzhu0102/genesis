@@ -1,12 +1,12 @@
 # 创世计划 · 连续自我
 
-**[Frame 01 · 世界骨架](experiments/frame01/README.md)｜[七个系统的进展与缺口](https://fuzhu0102.github.io/genesis/#frame)**。闭环未运行。我们想建一个不围着任何单一实体运转的虚拟世界，让其中的个体能各自生活、彼此影响。设计必须保障**每个实体的连续性**。小余是希望在这里生活的一个个体，和其他个体适用同一条原则。
+**[现行架构总纲](docs/architecture.md)｜[七个系统的进展与缺口](https://fuzhu0102.github.io/genesis/#frame)**。闭环未运行。我们想建一个不围着任何单一实体运转的虚拟世界，让其中的个体能各自生活、彼此影响。设计必须保障**每个实体的连续性**。小余是希望在这里生活的一个个体，和其他个体适用同一条原则。
 
 设想河上有一座没搭完的桥。甲昨天答应今天来铺桥板。乙得知屋顶漏雨，想把自己那份木料留下。丙住在下游，靠船运货，根本不认识他们。
 
 乙能不能改主意？甲什么时候才知道？桥要是搭得太低，丙明天还能不能把船开过去？即使甲永远不去下游，丙的航程也不能等甲走近了才临时编出来。换到任何一方的视角，昨天发生的事都得接得上今天，各自知道的事却未必相同。
 
-第一版设计已经写成，首批离线验证已结束。我们把这批结果留作比较新方案的基线。整体架构仍在讨论，仓库里还没有持续运行的世界，也没有接入任何真实个体。
+世界负责共同事实，每个人保有自己的心智过程。我们优先研究怎样用已有通用模型理解处境、比较办法。预测工具可以估计木料送出去会怎样，却不能替乙决定愿不愿意送。具体接口仍在讨论，仓库里还没有持续运行的世界，也没有接入任何真实个体。
 
 **第二批（B02）「接续与连续性」：[想出了办法，谁决定要不要做？](docs/authority.md)** 在 Minecraft（MC）级别的简化世界里，研究直觉、思考、技能和记忆怎样共同影响下一次选择。Frame 01 的规划与存档都能替本人决定，整条旧认知链已隔离为测试替身。保留独立部件的证据，新链路未接通。[同一性实验](docs/continuity/subject.md)仍暂停。参见[设计约束](docs/decisions/index.md)、[首轮证据与局限](experiments/b02/wave01.md)和[第二轮设施对照](experiments/b02/checkpoint.md)。
 
@@ -61,7 +61,8 @@
 
 ## 按兴趣往下读
 
-- 想评估整体路线：[第一版设计总览](docs/final-v1/index.md) · [设计边界与开放问题](docs/decisions/index.md)
+- 想评估整体路线：[现行架构总纲](docs/architecture.md) · [设计边界与开放问题](docs/decisions/index.md)
+- 想比较历史方案：[第一版设计总览](docs/final-v1/index.md) · [Frame 01 · 世界骨架](experiments/frame01/README.md)
 - 想看一次经历怎样影响下一次选择：[身体与世界](docs/final-v1/body.md) · [认知循环](docs/final-v1/loop.md) · [联合推演](docs/final-v1/histories.md) · [学习与运行](docs/final-v1/runtime.md)
 - 想查证据或找反例：[研究依据](research/final-v1/index.md) · [独立复核](docs/final-v1/review.md) · [实验规程](experiments/final-v1/protocol.md) · [调用清单](experiments/final-v1/calls.md)
 
