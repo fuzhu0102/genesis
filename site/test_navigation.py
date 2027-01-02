@@ -96,13 +96,26 @@ class Navigation(unittest.TestCase):
         board = json.loads(build.read(build.RECORDS / 'frame.json'))
         systems = {item['id'] for item in board['systems']}
         current = json.loads(build.read(build.RECORDS / 'overview.json'))['current']
+        topics = {q['id']: q for q in json.loads(build.read(build.RECORDS / 'topics.json'))}
+        # Pin the reviewed handoffs, not just membership in the system list.
+        routes = {
+            'C3': ('CM', 'docs/authority.md'),
+            'C4': ('CMB', 'research/habits.md'),
+            'D1': ('SBCW', 'docs/continuity/decision-path.md'),
+        }
         for key in current['focus']:
             with self.subTest(focus=key):
                 lines = [line for line in self.docs[MAP].splitlines() if f']({SITE}#{key})' in line]
                 self.assertEqual(len(lines), 1)
                 codes = re.findall(r'系统 ([A-Z](?:、[A-Z])*)）', lines[0])
                 self.assertEqual(len(codes), 1)
-                self.assertLessEqual(set(codes[0].split('、')), systems)
+                self.assertIn(key, routes, '为新的焦点问题核对系统和依据')
+                expected, source = routes[key]
+                self.assertLessEqual(set(expected), systems)
+                self.assertCountEqual(codes[0].split('、'), expected)
+                self.assertIn(f"[{key} {topics[key]['title']}]({SITE}#{key})", lines[0])
+                self.assertIn(source, topics[key]['sources'])
+                self.assertIn((source, ''), list(references(MAP, lines[0])))
 
     def test_each_system_points_to_its_own_evidence(self):
         board = json.loads(build.read(build.RECORDS / 'frame.json'))

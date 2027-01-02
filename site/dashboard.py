@@ -108,7 +108,13 @@ def render(board, root, base):
                     or path == 'docs/decisions/index.md') or not (root / path).is_file():
                 raise ValueError('未知认知依据')
             refs.append(f'<a href="{escape(base+path)}">{escape(path.split("/")[-1])}</a>')
-        cognitive_cards.append(f'<article><h4>{escape(item["name"])} · {escape(item["state"])}</h4>'
+        label = item['state']
+        if label == '独立验证':
+            scope = item.get('verified_scope')
+            if not isinstance(scope, str) or not scope.strip():
+                raise ValueError('独立验证须标明具体部件或操作')
+            label = f'仅{scope}获独立验证'
+        cognitive_cards.append(f'<article><h4>{escape(item["name"])} · {escape(label)}</h4>'
                                f'<p>{escape(item["known"])}</p><p><b>待解决</b> {escape(item["gap"])}</p>'
                                f'<div class="refs">{"".join(refs)}</div></article>')
     cognition = (f'<section aria-label="认知能力进度"><h3>思考没结束，身体还能行动吗？</h3>'
