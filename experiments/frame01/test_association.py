@@ -8,6 +8,20 @@ sys.path.insert(0, str(HERE))
 
 
 class Association(unittest.TestCase):
+    def test_a_generated_question_uses_local_witnesses_not_an_unmeasured_semantic_rank(self):
+        import inspect
+        import association as a
+        from frame import Choice
+        self.assertIn('probe', inspect.signature(a.retrieve).parameters)
+        from agenda import Puzzle
+        puzzle = Puzzle('K', 1, 2, Choice('drink', (2, 0)), '~', (('near', True), ('thirst', True)))
+        records = ('drink:blocked@2,0', 'drink:drank@2,1', 'move:blocked@2,0', 'drink:drank@2,0')
+        self.assertEqual(a.retrieve('probe', records, puzzle), (records[-1], records[0]))
+        self.assertEqual(a.retrieve('probe', (), puzzle), ())
+        self.assertNotIn('probe', a.RANKS)
+        with self.assertRaises(ValueError):
+            a.retrieve('probe', records)
+
     def test_local_ranker(self):
         import os
         if os.environ.get('CHECK_LOCAL_RANKER') != '1':

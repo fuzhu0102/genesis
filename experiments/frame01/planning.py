@@ -203,9 +203,9 @@ def _options(w, s, p):
     # A body occupies the square, not the ground resource. Picking never touches its bag.
     if p not in w.occupied and p != s.at and p not in s.trail and tile in WALK:
         yield _step('move', p), replace(s, at=p, trail=s.trail + (s.at,))
-    if tile == '*' and w.goal == 'food' and not s.fruit:
+    if tile == '*' and w.goal in ('food', 'probe') and not s.fruit:
         yield _step('pick', p), replace(s, fruit=True)
-    if tile == '~' and w.goal == 'water':
+    if tile == '~' and w.goal in ('water', 'probe'):
         yield _step('drink', p), s
     if tile == 'T' and not s.wood:
         yield _step('cut', p), replace(s, wood=True, opened=s.opened + (p,), trail=())
@@ -365,7 +365,7 @@ def _social(w, m, v, offered, candidate):
 
 
 def deliberate(b: Body, m: Mind, v: View, goal: str, prior: Work | None,
-               lessons: tuple[str, ...], exchange: Choice | None = None) -> Thought:
+               lessons: tuple[str, ...], exchange: Choice | None = None, probe=None) -> Thought:
     if not b.key or b.at != v.at or b.health <= 0 or v.tick < 0:
         raise ValueError('身体或视野无效')
     points = tuple(p for p, _ in v.tiles)
@@ -375,13 +375,24 @@ def deliberate(b: Body, m: Mind, v: View, goal: str, prior: Work | None,
         raise ValueError('重复的视野格')
     if any(not 0 <= t.tick < v.tick for t in m.past[-4:]):
         raise ValueError('经历时刻无效')
-    if goal not in ('food', 'water', 'rest', 'social', 'explore', 'shelter'):
+    if goal not in ('food', 'water', 'rest', 'social', 'explore', 'shelter', 'probe'):
         raise ValueError('未知目标')
+    if ((goal == 'probe') != (probe is not None) or probe and (probe.owner != b.key
+            or probe.latest >= v.tick - 1 or exchange or prior)):
+        raise ValueError('缺少本人的待查问题或夹带其他许可')
     if prior and (prior.owner != b.key or not 0 <= prior.tick < v.tick):
         raise ValueError('非本人旧片')
     veto, note, offered = _reflect(b, m, v, goal)
     w = Work(b.key, v.tick, goal, b.at, (), (), tuple(sorted(v.tiles)),
              tuple(sorted(v.occupied)), b.bag, veto, tuple(t.at for t in m.past[-4:]))
+    if probe:
+        # Look for a feasible observation, not a substitute that would answer a different question.
+        target = probe.action.target
+        start = _State(b.at, 'fruit' in b.bag, 'wood' in b.bag)
+        plan = tuple(c for c, _ in _options(w, start, target) if _key(c) == _key(probe.action)
+                     and c.verb not in veto and _tile(w, target) == probe.tile)
+        why = '检验相互冲突的预测' if plan else '这次无法检验'
+        return Thought(b.key, v.tick, None, plan, veto, note + why, topic=goal)
     if goal == 'social':
         plan, rejected = _social(w, m, v, offered, exchange)
         if (offered in v.near and 'fruit' in b.bag and not rejected

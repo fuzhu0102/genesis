@@ -40,7 +40,7 @@ def check_memory(tick, prior, next_mind, effect, damaged):
 
 
 def check_delta(scene, following, before, after, orders, effects, rules):
-    check(rules in ('frame01-v1', 'cognition-04'))
+    check(rules in ('frame01-v1', 'cognition-05'))
     tick = scene.tick
     changes = {}
     # Check the witness for each contested cell independently of mapping order.

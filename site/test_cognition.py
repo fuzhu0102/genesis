@@ -12,6 +12,12 @@ BASE = 'https://github.com/fuzhu0102/genesis/blob/' + 'a' * 40 + '/'
 
 
 class CognitionBoard(unittest.TestCase):
+    def test_a_personal_question_is_not_an_external_task_or_an_order(self):
+        html = dashboard.render(self.board, ROOT, BASE)
+        for phrase in ('个人关切', '不同预测', '放下', '不能证明因果', 'test_curiosity.py', '待复核'):
+            self.assertTrue(phrase in html, phrase)
+        self.assertNotIn('个人关切还不能从经历中形成并持续修订', html)
+
     def test_procedural_evidence_is_not_a_reconstructed_journey(self):
         html = dashboard.render(self.board, ROOT, BASE)
         for phrase in ('步法不引用日期', '尝试表', '地形和方向', '强度相同', '主动改向会削弱',

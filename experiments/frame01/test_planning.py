@@ -18,6 +18,27 @@ EAT = Choice('eat', reason='ate')
 
 
 class Planning(unittest.TestCase):
+    def test_investigation_can_only_propose_the_exact_locally_possible_experiment(self):
+        import inspect
+        from planning import deliberate
+        self.assertIn('probe', inspect.signature(deliberate).parameters)
+        from agenda import Puzzle
+        clue = Puzzle('Q', 0, 1, Choice('drink', EAST), '~', (('near', False), ('hunger', True)))
+        v = View(4, HERE, ((HERE, '.'), (EAST, '~'), (FAR, '~')), ())
+        for case, view, mind, route in ((clue, v, Mind(), (Choice('drink', EAST, reason='drank'),)),
+                                        (clue, v, Mind(veto=('drink',)), ()),
+                                        (clue, replace(v, tiles=((HERE, '.'), (EAST, '='))), Mind(), ()),
+                                        (replace(clue, action=Choice('drink', FAR)), v, Mind(), ()),
+                                        (replace(clue, action=Choice('move', EAST)), v, Mind(), ())):
+            result = deliberate(BODY, mind, view, 'probe', None, (), probe=case)
+            self.assertEqual(result.plan, route)
+            self.assertFalse(result.decision or result.work)
+        for wrong in (None, replace(clue, owner='A'), replace(clue, latest=4)):
+            with self.assertRaises(ValueError):
+                deliberate(BODY, Mind(), v, 'probe', None, (), probe=wrong)
+        with self.assertRaises(ValueError):
+            deliberate(BODY, Mind(), v, 'water', None, (), probe=clue)
+
     def test_ground_fruit_is_in_reach_without_entering_an_occupied_square(self):
         from planning import deliberate
         b = Body('A', EAST, 6, 1)

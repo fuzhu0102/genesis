@@ -107,12 +107,12 @@ def encode(scene: Scene) -> str:
 
 class Journal:
     """Exclusive new ledger. A failed write aborts the caller; never select another save."""
-    rules = 'cognition-04'
+    rules = 'cognition-05'
 
     def __init__(self, path: Path, initial: Scene):
         if initial.tick != 0:
             raise ValueError('expected origin')
-        if self.rules == 'cognition-04' and any(p.thread is not None or p.mind.past or p.mind.inbox
+        if self.rules == 'cognition-05' and any(p.thread is not None or p.mind.past or p.mind.inbox
                                                 for p in initial.people):
             raise ValueError('origin cannot import a history')
         path.touch(exist_ok=False)

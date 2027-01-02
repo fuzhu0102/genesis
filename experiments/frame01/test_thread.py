@@ -15,8 +15,91 @@ from effects import Effect
 
 
 class ThreadTests(unittest.TestCase):
+    def test_old_personal_questions_cannot_be_forgotten_retargeted_or_closed_without_evidence(self):
+        from agenda import Puzzle, Question
+        import continuity
+        self.assertTrue(hasattr(continuity, '_check_puzzles'))
+        k, here, pond = 'B', (2, 0), (1, 0)
+        b = Body(k, here, 1, 0, thirst=2)
+        v = View(4, here, (((0, 0), '.'), (pond, '~'), (here, '.')), ('A',), ((0, 0),))
+        case = Puzzle(k, 0, 0, Choice('drink', pond), '~',
+                      (('near', False), ('tired', True), ('hunger', True), ('thirst', False)))
+        wait = Episode(3, 'wait', here, '.', 'still', -1, 'still', context=(True, False, False, True))
+        found = Episode(3, 'drink', pond, '~', 'drank', 1, 'blocked', context=(True, False, True, True))
+        route = (Choice('drink', pond, reason='drank'),)
+        ask = Question('probe', (), '', puzzles=(case,), probe=case)
+        urge = Impulse(k, 4, 'explore', Choice('wait'), (), (), '', '')
+        def inspect(q, fact=wait, path=route, body=b, wish=urge):
+            t = Thought(k, 4, None, path, (), '', topic=q.goal)
+            continuity._check_puzzles(body, v, (case,), (fact,), q, t, wish, False)
+        inspect(ask)
+        for fake in (replace(ask, puzzles=()), replace(ask, released=(case,)), replace(ask, probe=None),
+                     replace(ask, goal='water'), replace(ask, probe=replace(case, owner='A')),
+                     replace(ask, puzzles=(replace(case, guesses=(('near', False),)),)),
+                     replace(ask, puzzles=(case, case))):
+            with self.assertRaises(ValueError):
+                inspect(fake)
+        for plan in ((Choice('drink', (0, 0)),), (Choice('rest'),), route * 2, ()):
+            with self.assertRaises(ValueError):
+                inspect(ask, path=plan)
+        with self.assertRaises(ValueError):
+            inspect(ask, body=replace(b, hunger=0))
+        with self.assertRaises(ValueError):
+            inspect(ask, wish=replace(urge, goal='water'))
+        narrower = replace(case, guesses=(('hunger', True),), latest=3)
+        kept = Question('rest', (), '', puzzles=(narrower,))
+        closed = Question('rest', (), '', released=(case,))
+        inspect(kept, found, ())
+        inspect(closed, replace(found, context=wait.context), ())
+        for wrong in (closed, replace(kept, puzzles=()), replace(kept, puzzles=(case,))):
+            with self.assertRaises(ValueError):
+                inspect(wrong, found, ())
+
+    def test_a_probe_has_a_personal_question_but_no_invented_eyewitness(self):
+        from agenda import Puzzle, Question
+        from continuity import Record, Thread, check_record
+        from experience import Attempt
+        k, here, pond = 'B', (2, 0), (1, 0)
+        b = Body(k, here, 1, 0, thirst=2)
+        v = View(8, here, ((pond, '~'), (here, '.')), ())
+        wait, drink = Choice('wait'), Choice('drink', pond, reason='drank')
+        case = Puzzle(k, 0, 0, Choice('drink', pond), '~',
+                      (('near', False), ('tired', True), ('hunger', True), ('thirst', False)))
+        ask = Question('probe', (), '', puzzles=(case,), probe=case)
+        idle = Program(k, 8, 'idle', (), '')
+        earlier = replace(idle, tick=7)
+        wish = Impulse(k, 8, 'explore', wait, (), (), '', '平静')
+        history = Record(replace(v, tick=7), replace(wish, tick=7), 'explore', (),
+                         Thought(k, 7, None, (), (), '', topic='explore'), earlier,
+                         Motion(k, 7, wait, Skill(k, last_tick=7), 'idle'), 'still',
+                         Question('explore', (), '', puzzles=(case,)), earlier)
+        past = (Episode(7, 'wait', here, '.', 'still', -1, 'still', context=(False, False, False, True)),)
+        old = Thread(Archive(k, past), Skill(k, last_tick=7), history)
+        p = Person(b, Mind(), old)
+        scene = Scene(8, ('.~.',), (p,))
+        after = replace(b, tired=1, thirst=0)
+        event = Episode(8, 'drink', pond, '~', 'drank', 1, 'drank', context=(False, False, True, True),
+                        goal='probe', changes=(0, 2, -1, 0))
+        attempt = Attempt(8, drink, (1, 2, 0, 6), '')
+        judgment = Decision('adopt', 'probe', (drink,), idle)
+        thought = Thought(k, 8, None, (drink,), (), '', topic='probe', decision=judgment)
+        permit = Program(k, 8, 'thought', (drink,), 'probe')
+        motion = Motion(k, 8, drink, Skill(k, (drink,), drink, 8, 8), 'approved')
+        trace = Trace(8, here, 'drink', 'drank', expected='drank')
+        def inspect(cues=(), review=ask, decision=thought):
+            r = Record(v, replace(wish, lessons=cues), 'probe', cues, decision, permit, motion, 'drank', review, idle)
+            thread = Thread(Archive(k, (*past, event), (), (attempt,)), Skill(k, last_tick=8), r)
+            check_record(scene, p, Person(after, Mind(past=(trace,)), thread), Effect(after, 'drank', 8, drink))
+        inspect()
+        with self.assertRaises(ValueError):
+            inspect(('drink:blocked@1,0',))  # both lists agree, yet no episode supplies this cue
+        with self.assertRaises(ValueError):
+            inspect(review=replace(ask, puzzles=()))
+        with self.assertRaises(ValueError):
+            inspect(decision=replace(thought, decision=None))
+
     def test_a_deferred_drink_is_a_saved_possibility_not_a_current_order(self):
-        from agenda import Question
+        from agenda import Question, Puzzle
         from continuity import Record, Thread, check_record
         from experience import Attempt
         k, at, pond = 'B', (2, 0), (1, 0)
@@ -44,12 +127,18 @@ class ThreadTests(unittest.TestCase):
         event = Episode(1, 'wait', at, '.', 'still', 0, 'still', context=(True, True, False, True))
         mind = Mind(past=(*past, Trace(1, at, 'wait', 'still', expected='still')))
         skill = Skill(k, last_tick=1)
-        def inspect(decision, saved):
+        case = Puzzle(k, 0, 0, Choice('drink', pond), '~',
+                      (('near', False), ('tired', True), ('hunger', True), ('thirst', False)))
+        def inspect(decision, saved, questions=(case,)):
             idea = Thought(k, 1, None, (drink,), (), '', topic='water', decision=decision, held=saved)
-            r = Record(v, urge, 'water', (), idea, draft, Motion(k, 1, wait, skill, 'idle'), 'still', q, draft)
+            r = Record(v, urge, 'water', (), idea, draft, Motion(k, 1, wait, skill, 'idle'), 'still',
+                       replace(q, puzzles=questions), draft)
             following = Thread(Archive(k, (first, event), (), old), skill, r, (saved,) if saved else ())
             check_record(scene, p, Person(b, mind, following), Effect(b, 'still', 1, wait))
         inspect(d, held)
+        for changed in ((), (replace(case, owner='A'),), (replace(case, guesses=(('thirst', True),)),)):
+            with self.assertRaises(ValueError):
+                inspect(d, held, changed)
         for wrong, saved in ((None, held), (d, None), (replace(d, mode='adopt'), None),
                              (replace(d, precedent=1), held), (replace(d, progress=0), held),
                              (d, replace(held, frontier=((Choice('rest'),),))), (d, replace(held, owner='A'))):
@@ -250,7 +339,7 @@ class ThreadTests(unittest.TestCase):
                 after[k] = Person(end, Mind(past=(*past, Trace(1, at, action.verb, result, action.peer, forecast))), thread)
                 receipts[k] = Effect(end, result, 1, action)
             check_delta(Scene(1, ('..',), tuple(before.values())), Scene(2, ('..',), tuple(after.values())),
-                        before, after, orders, receipts, 'cognition-04')
+                        before, after, orders, receipts, 'cognition-05')
 
         # Even a valid current proposal is not evidence of a prior refusal.
         from continuity import check_record
@@ -447,6 +536,8 @@ class ThreadTests(unittest.TestCase):
         distant['thread']['record']['thought'].update(plan=[eat], decision=dict(mode='defer', precedent=4),
                                                      held=dict(goal='food'))
         distant['thread']['tasks'] = [dict(goal='food')]
+        question = dict(owner='C', opened=1, latest=3, action=dict(verb='drink', target=[1, 0]))
+        distant['thread']['record']['review'].update(puzzles=[question], probe=None, released=[])
         old = dict(body=dict(key='D', health=0), thread=None)
         snapshot = json.dumps(dict(tick=6, people=[blocked, refused, distant, old]))
         events = json.dumps(dict(effects={k:dict(tick=5, body=dict(key=k, health=6), order=wait,
@@ -459,6 +550,8 @@ class ThreadTests(unittest.TestCase):
         self.assertEqual(report['C'].get('prepared'), dict(source='idle'))
         self.assertEqual(report['C'].get('decision'), dict(mode='defer', precedent=4))
         self.assertEqual(report['C'].get('held'), 'food')
+        self.assertEqual(report['C']['review']['puzzles'], [question])
+        self.assertIsNone(report['C']['review']['probe'])
         self.assertIsNone(report['B']['decision'])
         self.assertIn('routine', report['C'])
         self.assertIn('flinch', report['C'])
@@ -476,7 +569,7 @@ class ThreadTests(unittest.TestCase):
         from agenda import Question
         from experience import Attempt
         self.assertIn('tasks', Thread.__dataclass_fields__)
-        self.assertEqual(Journal.rules, 'cognition-04')
+        self.assertEqual(Journal.rules, 'cognition-05')
         b = Body('A', (0, 0), 5, 0)
         far = Body('C', (5, 0), 0, 0)
         rows = ('.T*...',)

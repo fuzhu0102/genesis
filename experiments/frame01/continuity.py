@@ -154,6 +154,74 @@ def _check_veto(mind, idea):
         check(all(c.verb not in expected for path in idea.work.frontier + idea.work.expanded for c in path))
 
 
+def _check_puzzles(b, v, prior, events, review, idea, urge, busy, standing=()):
+    """Account for each surviving or refuted prediction, without asking the planner again."""
+    from agenda import Puzzle
+    from frame import distance
+    from invariants import SUCCESS, check
+    names = ('near', 'tired', 'hunger', 'thirst')
+    kinds = {'move': ('.', '*', '+', '='), 'drink': ('~',), 'build': ('~',), 'cut': ('T',), 'pick': ('*',)}
+    def valid(q):
+        return q.owner == b.key and q.latest < v.tick - 1 and q.tile in kinds.get(q.action.verb, ())
+    check(all(valid(q) for q in prior) and len({q.opened for q in prior}) == len(prior))
+    pending = {(q.action.verb, q.action.target, q.tile): q for q in prior}
+    check(len(pending) == len(prior))
+    closed = ()
+    e = events[-1] if events else None
+    if e and e.tick == v.tick - 1 and e.verb in kinds and e.context and not e.peer:
+        key = e.verb, e.at, e.tile
+        original = pending.get(key)
+        if original or (e.expected and e.expected != e.outcome):
+            # Each matching observation implies one sign per feature. A sign
+            # survives iff the union of all requirements is a singleton.
+            rows = [x for x in events if (x.verb, x.at, x.tile) == key and not x.peer and x.context
+                    and (not original or x.tick > original.latest)]
+            check(e.tile in kinds[e.verb] and all(len(x.context) == len(names) and
+                  x.outcome in ('blocked', SUCCESS[e.verb]) for x in rows))
+            previous = dict(original.guesses) if original else {}
+            kept = []
+            for index, name in enumerate(names):
+                if original and name not in previous:
+                    continue
+                signs = {x.context[index] != (x.outcome == 'blocked') for x in rows}
+                if original:
+                    signs.add(previous[name])
+                if len(signs) == 1:
+                    kept.append((name, signs.pop()))
+            if kept:
+                pending[key] = Puzzle(b.key, original.opened if original else e.tick, e.tick,
+                                      Choice(e.verb, e.at), e.tile, tuple(kept))
+            elif original:
+                closed = (pending.pop(key),)
+    check(review.puzzles == tuple(pending.values()) and review.released == closed)
+    q = review.probe
+    check((review.goal == 'probe') == (q is not None))
+    if q is None:
+        return
+    check(q in review.puzzles and urge.goal == 'explore' and not busy and not review.exchange)
+    check(not idea.work and not idea.held and not idea.rejected and idea.topic == review.goal)
+    observed = dict(zip(names, (bool(v.near), bool(b.tired), bool(b.hunger), bool(b.thirst))))
+    def split(p):
+        c = p.action
+        if (p.latest >= v.tick - 1 or c.verb in standing or c in review.objections
+                or distance(b.at, c.target) > 1 or (c.target, p.tile) not in v.tiles
+                or (c.verb in ('move', 'build') and c.target in v.occupied)
+                or (c.verb == 'move' and (c.target == b.at or urge.flinch and urge.flinch.at == c.target))
+                or (c.verb == 'pick' and 'fruit' in b.bag) or (c.verb == 'cut' and 'wood' in b.bag)
+                or (c.verb == 'build' and 'wood' not in b.bag)):
+            return 0, 1
+        n = len(p.guesses)
+        agree = sum(observed[name] == sign for name, sign in p.guesses)
+        return min(agree, n - agree), n
+    score, size = split(q)
+    check(score > 0)
+    for p in review.puzzles:
+        other, total = split(p)
+        check((other * size, -p.opened) <= (score * total, -q.opened))
+    c = q.action
+    check(idea.plan == (() if c.verb in idea.veto else (Choice(c.verb, c.target, reason=SUCCESS[c.verb]),)))
+
+
 def _check_decision(b, v, archive, draft, review, idea):
     """Check the witnesses of a reported judgement. Never issue an alternative."""
     from invariants import check
@@ -214,6 +282,10 @@ def check_record(scene, p, following, effect):
     check(v.tiles == tuple(((x, y), tile) for y, row in enumerate(scene.rows)
                            for x, tile in enumerate(row) if distance(b.at, (x, y)) <= radius))
     check(not (idea.work and idea.plan) and set(r.cues) <= set(urge.lessons))
+    # Recall can omit events. It cannot invent a dated memory from an open
+    # question, reorder the observed outcomes, or count one episode twice.
+    evidence = (f'{e.verb}:{e.outcome}@{e.at[0]},{e.at[1]}' for e in reversed(old.archive.episodes))
+    check(all(lesson in evidence for lesson in urge.lessons))
     _check_veto(p.mind, idea)
     if idea.work:
         check(idea.work.origin == b.at and idea.work.tiles == tuple(sorted(v.tiles))
@@ -246,6 +318,13 @@ def check_record(scene, p, following, effect):
     denied = {(c.verb, c.target, c.peer) for c in r.review.objections + idea.rejected}
     _check_inquiry(b, old, urge, r.review)
     draft, routine, path = r.prepared, urge.routine, permit.grant
+    _check_puzzles(b, v, old.record.review.puzzles if old.record else (), old.archive.episodes,
+                   r.review, idea, urge, bool(old.tasks or draft.aim or old.resistance), p.mind.veto)
+    if r.review.probe:
+        c = r.review.probe.action
+        x, y = c.target
+        check(r.cues == tuple(dict.fromkeys(s for s in urge.lessons if s.startswith(c.verb + ':')
+                                            and s.endswith(f'@{x},{y}'))))
     brake = urge.flinch
     if brake:
         check((brake.owner, brake.tick) == (b.key, tick) and distance(b.at, brake.at) == 1)

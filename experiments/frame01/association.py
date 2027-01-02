@@ -61,8 +61,14 @@ RANKS = {
 }
 
 
-def retrieve(goal, records):
+def retrieve(goal, records, probe=None):
     """Preserve a failure and a contextual alternative alongside the semantic cue."""
+    if (goal == 'probe') != (probe is not None):
+        raise ValueError('unbound recall question')
+    if probe:
+        x, y = probe.action.target
+        return tuple(dict.fromkeys(r for r in reversed(records)
+                                   if r.startswith(probe.action.verb + ':') and r.endswith(f'@{x},{y}')))
     rank = RANKS[goal]
     if not records:
         return ()

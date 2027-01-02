@@ -31,11 +31,12 @@ def trial(initial: Scene, limit: int, stop: Stop) -> dict[str, int]:
                 urge = incline(old.archive, p.body, p.mind, view, focus)
                 draft = prepare(key, current.tick, p.body.at, old.record.permission if old.record else None,
                                 old.archive.episodes[-1] if old.record else None, urge.routine)
-                review = consider(p.body, p.mind, view, urge, old.tasks, draft.aim, old.resistance, old.archive)
+                puzzles = old.record.review.puzzles if old.record else ()
+                review = consider(p.body, p.mind, view, urge, old.tasks, draft.aim, old.resistance, old.archive, puzzles)
                 considered = review.goal
                 work = next((t for t in old.tasks if t.goal == considered), None)
-                cues = retrieve(considered, urge.lessons[::-1])
-                solution = deliberate(p.body, p.mind, view, considered, work, cues, review.exchange)
+                cues = retrieve(considered, urge.lessons[::-1], review.probe)
+                solution = deliberate(p.body, p.mind, view, considered, work, cues, review.exchange, review.probe)
                 idea = solution.weigh(p.body, view, old.archive, draft, review)
                 tasks = retain(old.tasks, considered, idea.pending)
                 intervene = idea.decision or idea.veto or idea.rejected or review.objections
