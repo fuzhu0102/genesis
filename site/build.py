@@ -242,7 +242,7 @@ def publish(standalone=False, activity=None):
     frame = json.loads(read(RECORDS / 'frame.json'))
     feed = dict(schema_version=1, repository=REPO, revision=revision, revision_date=date,
                 source_root=f'{REPO}/blob/{revision}/', license='AGPL-3.0-only',
-                guidelines=[f'{REPO}/blob/main/{p}' for p in ('AGENTS.md','CONTRIBUTING.md')],
+                guidelines=[f'{REPO}/blob/main/{p}' for p in ('AGENTS.md', 'CONTRIBUTING.md', 'docs/pitfalls.md')],
                 rules='只用公开合成材料。讨论和合并不授予实验、部署或身份接入许可。',
                 baseline=dict(batch='B01', status='closed', pairs=sum(c.get('pairs',0) for c in checks),
                               held=checks[-1]['held'], public_examples=sum(c.get('dev',0) for c in checks)),
