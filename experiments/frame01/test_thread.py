@@ -134,6 +134,14 @@ class ThreadTests(unittest.TestCase):
             check_record(scene, p, Person(after, mind, following), Effect(after, 'still', 2, wait))
         with self.subTest(case='considered but deliberately passed up'):
             inspect()
+        # The selected copy can be changed independently of the surviving puzzle.
+        for date in (False, 0.0):
+            for field in ('opened', 'latest'):
+                probe = replace(case, **{field: date})
+                with self.subTest(probe=field, date=date), self.assertRaises(ValueError):
+                    inspect(q=replace(ask, probe=probe))
+            with self.subTest(probe_precedent=date), self.assertRaises(ValueError):
+                inspect(replace(t, decision=replace(d, precedent=date)))
         omitted = replace(ask, goal='explore', probe=None)
         for goal in ('explore', 'water'):
             with self.subTest(erased=goal), self.assertRaises(ValueError):
@@ -146,7 +154,7 @@ class ThreadTests(unittest.TestCase):
             inspect(q=replace(ask, puzzles=()))
 
     def test_old_personal_questions_cannot_be_forgotten_retargeted_or_closed_without_evidence(self):
-        from agenda import Puzzle, Question
+        from agenda import Puzzle, Question, Unexplained
         import continuity
         self.assertTrue(hasattr(continuity, '_check_puzzles'))
         k, here, pond = 'B', (2, 0), (1, 0)
@@ -178,7 +186,10 @@ class ThreadTests(unittest.TestCase):
             inspect(ask, wish=replace(urge, goal='water'))
         narrower = replace(case, guesses=(('hunger', True),), latest=3)
         kept = Question('explore', (), '', puzzles=(narrower,))
-        closed = Question('explore', (), '', released=(case,))
+        gap = Unexplained(k, case.action, case.tile, 0, (3,))
+        closed = Question('explore', (), '', released=(case,), unexplained=gap)
+        with self.assertRaises(ValueError):
+            inspect(replace(closed, unexplained=None), replace(found, context=wait.context), ())
         # Updating or exhausting the guesses does not itself justify rest.
         for q, fact in ((kept, found), (closed, replace(found, context=wait.context))):
             inspect(q, fact, ())
@@ -267,6 +278,10 @@ class ThreadTests(unittest.TestCase):
         initial = Scene(0, ('.~.',), (start, Person(Body('A', (0, 0), 0, 0, thirst=8), Mind())))
         receipt = Effect(b, 'blocked', 0, drink)
         check_record(initial, start, p, receipt)
+        for date in (False, 0.0):
+            with self.subTest(new_receipt_date=date), self.assertRaises(ValueError):
+                archive = replace(p.thread.archive, episodes=(replace(first, tick=date),))
+                check_record(initial, start, replace(p, thread=replace(p.thread, archive=archive)), receipt)
         for point in ((True, 0), (1.0, 0), (1, False)):
             with self.subTest(source=point), self.assertRaises(ValueError):
                 archive = replace(p.thread.archive, episodes=(replace(first, at=point),))
@@ -287,6 +302,11 @@ class ThreadTests(unittest.TestCase):
             following = Thread(Archive(k, (retained, event), (), old), skill, r, (task or saved,) if saved else ())
             check_record(scene, p, Person(b, mind, following), Effect(b, 'still', 1, wait))
         inspect(d, held)
+        for date in (False, 0.0):
+            with self.subTest(retained_date=date), self.assertRaises(ValueError):
+                inspect(d, held, retained=replace(first, tick=date))
+            with self.subTest(ordinary_precedent=date), self.assertRaises(ValueError):
+                inspect(replace(d, precedent=date), held)
         with self.assertRaises(ValueError):
             inspect(d, held, retained=replace(first, at=(True, 0)))
         for target in ((True, 0), (1.0, 0), (1, False)):
@@ -331,6 +351,9 @@ class ThreadTests(unittest.TestCase):
             t = Thought(k, 1, None, (rest,), (), '', topic='rest', decision=judgement, held=held)
             continuity._check_decision(b, v, Archive(k, (progress,)), draft, q, t)
         inspect(d)
+        for date in (False, 0.0):
+            with self.subTest(progress_date=date), self.assertRaises(ValueError):
+                inspect(replace(d, progress=date))
         for wrong in (None, replace(d, progress=None), replace(d, mode='adopt'), replace(d, topic='water'),
                       replace(d, alternative=replace(draft, owner='L')), replace(d, candidate=(eat,))):
             with self.assertRaises(ValueError):

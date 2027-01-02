@@ -12,6 +12,28 @@ BASE = 'https://github.com/fuzhu0102/genesis/blob/' + 'a' * 40 + '/'
 
 
 class CognitionBoard(unittest.TestCase):
+    def test_exhaustion_does_not_stand_in_for_the_persons_verdict(self):
+        html = dashboard.render(self.board, ROOT, BASE)
+        memory = next(c for c in self.board['cognition'] if c['name'] == '记忆与成长')
+        for phrase in ('一开始就解释不了', '推翻旧猜想', '主动放下'):
+            self.assertTrue(phrase in memory['known'] + memory['gap'] and phrase in html, phrase)
+        self.assertIn(BASE + 'experiments/frame01/test_attention.py', html)
+        self.assertFalse(self.board['executed'])
+
+    def test_a_visible_detail_is_not_yet_a_learned_distinction(self):
+        html = dashboard.render(self.board, ROOT, BASE)
+        memory = next(c for c in self.board['cognition'] if c['name'] == '记忆与成长')
+        for phrase in ('对岸', '占格', '还不能'):
+            self.assertTrue(phrase in memory['gap'] and phrase in html, phrase)
+        system = next(item for item in self.board['systems'] if item['id'] == 'M')
+        self.assertIn('docs/attention.md', system['evidence'])
+        self.assertIn(BASE + 'docs/attention.md', html)
+        for name in ('frame', 'experience', 'test_attention'):
+            path = f'experiments/frame01/{name}.py'
+            self.assertIn(path, memory['evidence'])
+            self.assertIn(BASE + path, html)
+        self.assertFalse(self.board['executed'])
+
     def test_a_missed_chance_is_not_a_lost_question(self):
         html = dashboard.render(self.board, ROOT, BASE)
         for term in ('这次不试', '疑问还在', '不再在意', '漏报条件停步', '未联试'):
