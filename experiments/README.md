@@ -31,6 +31,8 @@
 
 ## 独立研究候选
 
+[保留概括还是具体记录](personal_retention/README.md) · [可还原的范围](../research/personal_retention.md)。比较相同保留预算下的单日更正与事后重新分组。只算纸面信息，不测真实成长。
+
 [没有任务时怎样提出新问题](goal_formation/README.md) · [设计和交接](../docs/goal_formation.md)。亲历组合、解释分歧、记忆联系、同景提及、付出重估和社会线索分别检查。没有接入个人过程或世界。
 
 ## 提交新部件
