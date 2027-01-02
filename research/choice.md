@@ -1,0 +1,42 @@
+# B02｜会用的办法，为什么这次没用？
+
+窗台又湿了。一个人知道可以铺纸找水迹，却怕纸吸走水，反而看不清来路。也可能他已经决定铺纸，只是手里还端着碗。两种情况下，窗台上都没有纸。要区分它们，得分别问：他知道这个办法在什么条件下管用吗？这次选了它吗？现在开始做了吗？这是设例，下面分开看行为研究、工程先例和项目假设。
+
+## 行为研究能说明什么
+
+- **用过不等于一直选。** 解谜盒实验中，先学低效办法、后来实际改用高效办法的儿童里，61 人（85%）至少一次换回旧办法。研究统计的是曾经换回，不能据此认定遗忘了新办法，或反思后决定保留旧意图（PMC9388526，Results → Did children maintain… → Inefficient first condition；Methods → Coding → Reversion）。[12]
+- **眼前的动作未必透露所图。** 在等待时长配对的条件下，四只黑猩猩中，多数在能伸手拿到糖时比够不到时花更多时间摆弄玩具（PMC2391227，§2a、§2c、§3 图 1b）。[19] 仅看玩耍，分不清是想玩，还是借此等得更久。
+- **追查也可能偏向原判断。** 比较点数时，参与者自由查看两片点阵，越偏看初选的一侧，越可能再选它；由实验者固定呈现时长时，未见同样的显著关联（PMC9038198，Results，实验 1 图 2C、实验 2 图 4C–D）。[10]
+- **解释能改变探索。** 婴儿见物体似乎穿墙后，对该物体的额外探索在看见墙上的大洞后消失，实验 3 重现了这一效应（DOI 10.1016/j.cognition.2021.104942，出版页未能打开，仅核作者摘要，实验 1–3）。[13] 这不能证明婴儿形成了可陈述的疑问，也不能把每次停止探索都当成有了答案。
+
+## 工程先例与反例
+
+Jason 的一条路径先找相关、适用的计划，再选方案、形成意图，另行选择要执行的意图；快捷路径却可直接取首个可用选项（`TransitionSystem.java` L522–551、611–625、639–654、662–675、717–731、834–870，短引 “It searches for the first option and automatically selects it.”）。[4] ROS 2 的 `deferred_execution` 测试把接受目标和开始执行分开：调用 `execute()` 前，测试断言目标已活跃但未执行，调用后才断言正在执行（`test_server.cpp` L1184–1193、1202–1221）。[5] 接受后推迟执行，和仍在考虑是否采用，应该有不同记录。
+
+海洋调查方案把目标操作与运动控制分层，遇到异常可从已有目标中另选，也可提出调查异常的新目标（arXiv:2201.08883v1，图 1、§4 第 11–12 页，表 5，短引 “formulate a goal to respond to the anomaly”）。[6] Generative Agents 从事件和想法中生成关注点，按关注点检索，再把想法和依据写回记忆；提取依据出错时还有占位回退（`reflect.py` L21–35、48–55、109–113、121–132）。[8] 写回了想法，不能据此认定原疑问一直保留，也不能仅凭有引用字段就认定证据有效。
+
+**一个能冒充自主性的反例是预排清单。** MIDCA 的信标示例在没有激活类目标时，按索引取出预置目标，列表用尽就返回空（`NBeaconsGoalGenerator.py` L19–40、72–81，短引 `curr_goal = self.goalList[self.currGoalIndex]`）。[7] 哪怕无人发令时也会接着做事，仍可能只是轮到下一项。这里评价的是这一条示例路径，不是整个架构。
+
+以上三篇有全文的行为论文只读所列方法、结果或讨论，婴儿研究仅读作者摘要。海洋调查论文核对图示与算法段落，四份源码按下列固定提交静读，未复现原实验，也未运行外部工程。
+
+## 怎样区分自己的疑问和排好的下一项？
+
+窗台的例子里，能预见纸会吸水，支持他知道办法的局限；决定等放下碗再铺，支持他选了这个办法；纸铺到窗台上，才有这一步的执行证据。等待时若已看清水的来路，他还可以撤回决定。缺少前两类证据时，别从最后的动作倒推。
+
+暂时顾不上时，留下的是未解释的水迹、它为何值得关心，以及什么新线索能区分猜想。后来看到玻璃干而花盆底湿，疑问可以改成「是不是浇水后才漏？」若书已移开、本人也不再好奇，可以带着未知放下。没再提起，单凭这一点分不出搁置、解决和不再关心。
+
+[当前原型](../docs/cognition.md)只实现了其中一小部分：个人近事能改变是否采纳办法，意外能引出关于某个动作和地点的具体问题。新材料可以排除不相容的解释。[争饮对照](cognition.md#什么时候会专门去查)中，留下来的唯一解释也可能是错的。排除全部猜想与本人不再在意是两件事；后者仍没有独立证据。窗台、书和碗没有在原型中实现。
+
+**怎样推翻这个解释？** 让眼前线索相同，分别考察先前见过什么、还在意什么、此刻能否动手。若只凭清单次序和时钟就能同样解释何时重提、为何改问或停止，个人关切的解释就缺少支持。只比较问了多少次、是否找到设计者知道的原因，都回答不了这个问题。
+
+## Sources
+
+[4] https://raw.githubusercontent.com/jason-lang/jason/487a7d7367a26c152333fc5cdb30f91da03d75db/jason-interpreter/src/main/java/jason/asSemantics/TransitionSystem.java — TransitionSystem.java
+[5] https://raw.githubusercontent.com/ros2/rclcpp/7c1ae1907a37719620ea0424fb581e65e6b06adb/rclcpp_action/test/test_server.cpp — test_server.cpp
+[6] https://arxiv.org/pdf/2201.08883v1 — The Rational Selection of Goal Operations and the Integration of Search Strategies with Goal-Driven Autonomy
+[7] https://raw.githubusercontent.com/COLAB2/midca/abd41ab91d8a4e9582860a55b5b10657d0a560e0/midca/modules/interpret/NBeaconsGoalGenerator.py — NBeaconsGoalGenerator.py
+[8] https://raw.githubusercontent.com/joonspk-research/generative_agents/fe05a71d3e4ed7d10bf68aa4eda6dd995ec070f4/reverie/backend_server/persona/cognitive_modules/reflect.py — reflect.py
+[10] https://www.ebi.ac.uk/europepmc/webservices/rest/PMC9038198/fullTextXML — Humans actively sample evidence to support prior beliefs
+[12] https://www.ebi.ac.uk/europepmc/webservices/rest/PMC9388526/fullTextXML — Cognitive flexibility supports the development of cumulative cultural learning in children
+[13] https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=DOI%3A10.1016%2Fj.cognition.2021.104942&format=json&resultType=core — Violations of expectation trigger infants to search for explanations.
+[19] https://pmc.ncbi.nlm.nih.gov/articles/PMC2391227/?report=classic — Chimpanzees use self-distraction to cope with impulsivity - PMC

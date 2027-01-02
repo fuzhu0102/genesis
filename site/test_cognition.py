@@ -1,0 +1,154 @@
+"""纠偏面板的离线回归：只读取公开进度文本，不加载世界代码。"""
+import copy
+import json
+from pathlib import Path
+import unittest
+
+import dashboard
+
+CANDIDATE = Path(__file__).resolve().parents[1]
+ROOT = next(p for p in Path(__file__).resolve().parents if (p / 'AGENTS.md').is_file())
+BASE = 'https://github.com/fuzhu0102/genesis/blob/' + 'a' * 40 + '/'
+
+
+class CognitionBoard(unittest.TestCase):
+    def test_a_missed_chance_is_not_a_lost_question(self):
+        html = dashboard.render(self.board, ROOT, BASE)
+        for term in ('这次不试', '疑问还在', '不再在意', '漏报条件停步', '未联试'):
+            self.assertIn(term, self.board['intervention'] + self.board['cognition'][0]['known'])
+            self.assertTrue(term in html, term)
+
+    def test_opposition_is_local_and_the_unselected_plan_remains_auditable(self):
+        html = dashboard.render(self.board, ROOT, BASE)
+        for term in ('反对喝水', '原先准备的右移', '未采用的方案', '研究依据', 'research/choice.md'):
+            self.assertTrue(term in html, term)
+
+    def test_a_personal_question_is_not_an_external_task_or_an_order(self):
+        html = dashboard.render(self.board, ROOT, BASE)
+        for phrase in ('个人关切', '不同预测', '放下', '不能证明因果', 'test_curiosity.py', '待复核'):
+            self.assertTrue(phrase in html, phrase)
+        self.assertNotIn('个人关切还不能从经历中形成并持续修订', html)
+
+    def test_procedural_evidence_is_not_a_reconstructed_journey(self):
+        html = dashboard.render(self.board, ROOT, BASE)
+        for phrase in ('步法不引用日期', '尝试表', '地形和方向', '强度相同', '主动改向会削弱',
+                       '未续授权', '受阻依据', '否决来源'):
+            self.assertTrue(phrase in html, phrase)
+        self.assertNotIn('忘了哪天走过', html)
+        self.assertNotIn('没有跨越近事遗忘的保存机制', html)
+
+    def test_open_capability_gaps_cannot_be_hidden_by_static_checks(self):
+        html = dashboard.render(self.board, ROOT, BASE)
+        for text in ('想出办法', '是否采纳', '个人关切', '长期步法', '未达认知试跑条件'):
+            self.assertTrue(text in self.board['intervention'] and text in html, text)
+
+    def setUp(self):
+        self.board = json.loads((CANDIDATE / 'docs/progress/frame.json').read_text(encoding='utf8'))
+
+    def test_public_progress_distinguishes_capabilities_and_gates(self):
+        html = dashboard.render(self.board, ROOT, BASE)
+        self.assertEqual(len(self.board['cognition']), 6)
+        for item in self.board['cognition']:
+            for key in ('name', 'state', 'known', 'gap'):
+                self.assertIn(item[key], html)
+        for phrase in ('测试替身', '未达认知试跑条件', '未决思考', '暂停', '冲突'):
+            self.assertIn(phrase, html)
+        for state in ('尚未研究', '已有方案', '测试替身', '真实实现', '独立验证', '静态接线', '实际联试'):
+            self.assertIn(state, html)
+        self.assertEqual(len(self.board['systems']), 7)
+        self.assertIn('静态样景', html)
+        self.assertIn('反馈这项', html)
+
+    def test_six_systems_and_no_unearned_live_evidence(self):
+        names = ['思考脑', '潜意识脑', '运动脑', '记忆与成长', '认知协同', '主体接续']
+        self.assertEqual([c['name'] for c in self.board['cognition']], names)
+        for key, value in [('state', '实际联试'), ('name', '占位')]:
+            board = copy.deepcopy(self.board)
+            board['cognition'][0][key] = value
+            with self.assertRaises(ValueError):
+                dashboard.render(board, ROOT, BASE)
+        html = dashboard.render(self.board, ROOT, BASE)
+        for term in ('当前在办', '需要干预', '研究分歧', '阻塞', 'BGE', '入口锁止'):
+            self.assertIn(term, html)
+
+    def test_stop_is_not_a_diagnosis(self):
+        html = dashboard.render(self.board, ROOT, BASE)
+        self.assertIn('同样没动，怎么区分原因', html)
+        self.assertEqual([r['cause'] for r in self.board['still']], ['暂无指令', '本人暂缓', '明确反对', '身体拦截', '条件停步'])
+        for phrase in ('本人暂缓', '重新确认', '未作新决定', '重查', 'test_adoption.py'):
+            self.assertTrue(phrase in html, phrase)
+        self.assertNotIn('找到方案后直接改写动作', html)
+        self.assertNotIn('还缺少是否采纳', html)
+        self.assertIn('谁向谁表过态', html)
+        self.assertIn('背包里还有果子', html)
+        for row in self.board['still']:
+            self.assertIn(row['signal'], html)
+            self.assertIn(row['counterexample'], html)
+            self.assertIn(BASE + row['source'], html)
+        for key, value in [('cause', '存活'), ('counterexample', ''), ('source', '../unknown.py')]:
+            bad = copy.deepcopy(self.board)
+            bad['still'][1][key] = value
+            with self.assertRaises(ValueError):
+                dashboard.render(bad, ROOT, BASE)
+
+    def test_saved_search_is_not_a_new_decision(self):
+        text = self.board['thinking'] + self.board['intervention']
+        html = dashboard.render(self.board, ROOT, BASE)
+        for phrase in ('邻居摘果', '找水', '新路', '搜索额度', '主动改向', '未联试', '零进度', '亲历地点'):
+            self.assertTrue(phrase in text and phrase in html, phrase)
+        self.assertIn(BASE + 'experiments/frame01/test_planning.py', html)
+
+    def test_one_remaining_explanation_is_a_limit_not_a_conclusion(self):
+        gap = self.board['cognition'][0]['gap']
+        html = dashboard.render(self.board, ROOT, BASE)
+        for phrase in ('只剩一种猜想', '不能主动', '反证'):
+            self.assertTrue(phrase in gap and phrase in html, phrase)
+
+    def test_movement_and_thought_are_not_the_same_account(self):
+        html = dashboard.render(self.board, ROOT, BASE)
+        for term in ('习惯', '主动改向', '条件反射', '不替本人选目标', '静态接线'):
+            self.assertTrue(term in html, term)
+
+    def test_inspect_movement_without_inferring_purpose(self):
+        html = dashboard.render(self.board, ROOT, BASE)
+        self.assertTrue('同样往前走' in html)
+        self.assertTrue(BASE + 'research/habits.md' in html)
+        self.assertEqual([r['cause'] for r in self.board['movement']], ['原路线', '练习唤起', '主动改向', '条件停步'])
+        for row in self.board['movement']:
+            for text in (row['signal'], row['counterexample'], BASE + row['source']):
+                self.assertTrue(text in html, text)
+        for k, x in (('cause', '运动决定去哪里'), ('source', '../private'), ('signal', '')):
+            board = copy.deepcopy(self.board)
+            board['movement'][0][k] = x
+            with self.assertRaises(ValueError):
+                dashboard.render(board, ROOT, BASE)
+
+    def test_autonomy_is_not_measured_by_survival(self):
+        html = dashboard.render(self.board, ROOT, BASE)
+        for term in ('演化的自主性', '生存率', '身体拦截', 'experiments/frame01/test_agenda.py'):
+            self.assertIn(term, html)
+
+    def test_unknown_or_unbacked_cognition_fails_closed(self):
+        for change in ('unknown_state', 'bad_source', 'duplicate', 'blank_gap'):
+            board = copy.deepcopy(self.board)
+            if change == 'unknown_state':
+                board['cognition'][0]['state'] = '运行通过'
+            elif change == 'bad_source':
+                board['cognition'][0]['evidence'] = ['experiments/frame01/missing.py']
+            elif change == 'duplicate':
+                board['cognition'][1]['name'] = board['cognition'][0]['name']
+            else:
+                board['cognition'][0]['gap'] = ''
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                dashboard.render(board, ROOT, BASE)
+
+    def test_gates_fail_closed(self):
+        for field, value in [('executed', True), ('executed', 0)]:
+            board = copy.deepcopy(self.board)
+            board[field] = value
+            with self.assertRaises(ValueError):
+                dashboard.render(board, ROOT, BASE)
+
+
+if __name__ == '__main__':
+    unittest.main()

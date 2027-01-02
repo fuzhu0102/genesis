@@ -206,10 +206,16 @@
     "id": "C3",
     "title": "想起与采纳",
     "question": "想起一段灯声，就一定想再去听吗？",
-    "known": "V1 区分取回记忆和采纳目标，P2、P3 有局部核对。",
-    "open": "个体能否在自己的连续经历中形成并修订目标？",
+    "known": "V1 区分取回记忆和采纳目标，P2、P3 有局部核对。手写对照分别记录知道办法、决定采用和实际执行。只反对喝水时，原先准备的右移仍可交给身体判断。邻居摘果没有改变找水的可选步骤时，原先想过的分支不必重算。",
+    "open": "个体能否在自己的连续经历中形成并修订目标？只剩一种猜想时，会不会主动找反证？停止查证时，如何区分暂时顾不上、原来的猜想都不成立和本人已不再在意？",
     "state": "checked",
     "sources": [
+      "research/choice.md",
+      "experiments/frame01/test_curiosity.py",
+      "experiments/frame01/test_planning.py",
+      "experiments/frame01/test_control.py",
+      "experiments/frame01/test_thread.py",
+      "experiments/frame01/README.md",
       "docs/final-v1/loop.md",
       "experiments/b01/p2.md",
       "experiments/b01/p3.md"
@@ -227,10 +233,17 @@
     "id": "C4",
     "title": "愿意付出多少",
     "question": "同样会开灯，为什么有时愿意走远路，有时不愿意？",
-    "known": "P3 的静态对照中，不同过去经历可改变甚至反转选择。",
-    "open": "这种取舍能否从自身经历中形成？恢复后仍能讲出往事，怎样检验它还在影响取舍？",
+    "known": "P3 给定经历能反转选择。手写对照中，近事能改变本人是否采纳新办法，旧练习能唤起一步。意外也能留下一个关于具体地点和动作的疑问。再试能排除一些猜想，本人也可以因为记得上次的代价而放过这次机会。",
+    "open": "眼前的进展会不会压过长期利益？始终没空探索，问题会不会一直搁着？只查单个条件，会把争用误当成自己的身体影响吗？同类地面会不会误唤起旧步法？",
     "state": "checked",
     "sources": [
+      "research/cognition.md",
+      "research/habits.md",
+      "research/choice.md",
+      "experiments/frame01/test_adoption.py",
+      "experiments/frame01/test_curiosity.py",
+      "experiments/frame01/test_thread.py",
+      "experiments/frame01/test_agenda.py",
       "experiments/frame01/README.md",
       "docs/continuity/subject.md",
       "docs/final-v1/histories.md",
@@ -312,11 +325,12 @@
     "id": "D1",
     "title": "提出建议",
     "question": "我建议你送木料，就等于你答应了吗？",
-    "known": "桥的候选提案把一方建议和另一方决定分开。",
-    "open": "共享世界怎样可靠记录建议而不替对方决定？",
+    "known": "抵触不等于拒绝。表态、送出和接收各要单独决定。手写交付对照中，双方动作匹配也不能补出此前没有听到的表态。",
+    "open": "同一次交付落空，双方可能有完全不同的解释。近事淡去后，各自还会怎样看对方？",
     "state": "design",
     "sources": [
-      "docs/continuity/decision-path.md"
+      "docs/continuity/decision-path.md",
+      "experiments/frame01/README.md"
     ],
     "related": [
       "D2",
@@ -481,7 +495,7 @@
     "id": "E5",
     "title": "共同历史",
     "question": "换个人来看，谁做过决定、谁付过代价还对得上吗？",
-    "known": "已收信、正文仍在和按期生效是三件事。眼前状态一样，接续时仍可能一边欠一道手续，另一边已经办完。",
+    "known": "已收信、正文仍在和按期生效是三件事。手写整帧保留未行动者的未决事项。独立等待者到达暂停边界后才确认拍号。",
     "open": "如何确认暂停或变速不改变任何人的经历、选择和相互影响，且始终只有一条活动历史？",
     "state": "open",
     "sources": [

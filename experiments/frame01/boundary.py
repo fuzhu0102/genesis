@@ -3,7 +3,7 @@ from dataclasses import asdict
 import json
 from pathlib import Path
 import sqlite3
-from threading import Event
+from threading import Condition, Event
 
 from frame import Choice, Scene
 from effects import Effect
@@ -22,13 +22,80 @@ def summary(scene: Scene) -> dict[str, int]:
                 fruit=sum(row.count('*') for row in scene.rows))
 
 
+def observe(snapshot: str, events: str) -> dict:
+    """Read a committed post-frame pair as data only. Never reconstruct a Person."""
+    state = json.loads(snapshot)
+    effects = json.loads(events)['effects']
+    tick = state['tick'] - 1
+    people = {p['body']['key']: p for p in state['people']}
+    if tick < 0 or len(people) != len(state['people']) or effects.keys() - people.keys():
+        raise ValueError('unbound frame')
+    result = {}
+    for key, p in people.items():
+        thread = p['thread']
+        record = thread['record'] if thread else None
+        if key not in effects:
+            if p['body']['health'] or (record and record['motion']['tick'] >= tick):
+                raise ValueError('missing receipt')
+            result[key] = {'active': False}
+            continue
+        e = effects[key]
+        if not record or e['tick'] != tick or e['body'] != p['body']:
+            raise ValueError('mismatched receipt')
+        motion, thought, review = record['motion'], record['thought'], record['review']
+        if (motion['owner'], motion['tick'], motion['order']) != (key, tick, e['order']):
+            raise ValueError('mismatched motion')
+        resistance = thread['resistance']
+        result[key] = dict(active=True, tick=tick, alive_after=bool(p['body']['health']),
+                           impulse=record['impulse']['proposal'], routine=record['impulse']['routine'],
+                           flinch=record['impulse']['flinch'], prepared=record['prepared'],
+                           review=review, plan=thought['plan'], decision=thought['decision'],
+                           held=thought['held']['goal'] if thought['held'] else None,
+                           rejected=thought['rejected'], veto=thought['veto'], permission=record['permission'],
+                           attempted=resistance['attempted'] if resistance else None,
+                           action=e['order'], reason=motion['reason'], expected=record['expected'],
+                           outcome=e['outcome'], heard=e['heard'], pending=[w['goal'] for w in thread['tasks']])
+    return result
+
+
 class Stop:
     """Out-of-band one-way request. No mutation of a person, clock, or ledger."""
     def __init__(self):
         self._stop = Event()
+        self._gate = Condition()
+        self._paused = False
+        self._arrived = None
+
+    def pause(self):
+        with self._gate:
+            self._paused = True
+
+    def release(self):
+        with self._gate:
+            self._paused = False
+            self._gate.notify_all()
+
+    def paused_at(self, timeout=0):
+        """Observer timeouts have no effect on the waiting process."""
+        with self._gate:
+            self._gate.wait_for(lambda: self._arrived is not None or not self._paused or self.requested(), timeout)
+            return self._arrived if self._paused and not self.requested() else None
+
+    def checkpoint(self, tick=0):
+        with self._gate:
+            if self._paused and not self.requested():
+                self._arrived = tick
+                self._gate.notify_all()
+                try:
+                    self._gate.wait_for(lambda: not self._paused or self.requested())
+                finally:
+                    self._arrived = None
+            return not self.requested()
 
     def request(self):
-        self._stop.set()
+        with self._gate:
+            self._stop.set()
+            self._gate.notify_all()
 
     def requested(self):
         return self._stop.is_set()
@@ -40,9 +107,14 @@ def encode(scene: Scene) -> str:
 
 class Journal:
     """Exclusive new ledger. A failed write aborts the caller; never select another save."""
+    rules = 'cognition-05'
+
     def __init__(self, path: Path, initial: Scene):
         if initial.tick != 0:
             raise ValueError('expected origin')
+        if self.rules == 'cognition-05' and any(p.thread is not None or p.mind.past or p.mind.inbox
+                                                for p in initial.people):
+            raise ValueError('origin cannot import a history')
         path.touch(exist_ok=False)
         self._db = sqlite3.connect(path, isolation_level=None)
         try:
@@ -52,7 +124,7 @@ class Journal:
                 self._db.execute('CREATE TABLE history(tick INTEGER PRIMARY KEY, '
                                  'snapshot TEXT NOT NULL, events TEXT NOT NULL)')
                 self._db.execute('INSERT INTO history VALUES(0, ?, ?)',
-                                 (encode(initial), '{"rules":"frame01-v1"}'))
+                                 (encode(initial), json.dumps({'rules': self.rules})))
         except BaseException:
             self._db.close()
             raise
@@ -74,7 +146,7 @@ class Journal:
                     raise ValueError('invalid decision or receipt')
             elif before[key] != after[key]:
                 raise ValueError('inactive record changed')
-        check_delta(previous, following, before, after, orders, effects)
+        check_delta(previous, following, before, after, orders, effects, self.rules)
         events = json.dumps({'orders': {k: asdict(v) for k, v in orders.items()},
                              'effects': {k: asdict(v) for k, v in effects.items()}},
                             sort_keys=True, allow_nan=False)

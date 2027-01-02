@@ -5,6 +5,11 @@ Point = tuple[int, int]
 Tile = tuple[Point, str]
 
 
+def grid_point(p):
+    """A saved cell must still be a grid address when read back, not a numeric alias."""
+    return type(p) is tuple and len(p) == 2 and all(type(n) is int and n >= 0 for n in p)
+
+
 @dataclass(frozen=True)
 class Body:
     key: str
@@ -23,6 +28,7 @@ class Trace:
     action: str
     outcome: str
     peer: str = ''
+    expected: str = ''
 
 
 @dataclass(frozen=True)
@@ -45,6 +51,7 @@ class Mind:
 class Person:
     body: Body
     mind: Mind
+    thread: 'Thread | None' = None
 
 
 @dataclass(frozen=True)
@@ -112,7 +119,7 @@ class Choice:
 
 
 def choose(body: Body, mind: Mind, view: View) -> Choice:
-    """Consider affordances; the owner can decline even the best proposal."""
+    """Frame 01 test double only. Not a cognitive controller (D09)."""
     if body.at != view.at or not body.health:
         raise ValueError('no usable view')
     options = [Choice('wait', reason='stay', score=1)]
