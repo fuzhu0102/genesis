@@ -89,6 +89,25 @@ class SiteTests(unittest.TestCase):
             self.assertTrue(any(t["id"].startswith(area) and t["id"] in ids
                                 for t in self.topics))
 
+    def test_pitfalls_guide_is_shared_by_contributors_and_agents(self):
+        path = "docs/pitfalls.md"
+        url = f"{build.REPO}/blob/main/{path}"
+        html, feed = build.publish()
+        page = PageFacts()
+        page.feed(html)
+        with self.subTest(entry="status.json"):
+            for name in ("AGENTS.md", "CONTRIBUTING.md", path):
+                self.assertIn(f"{build.REPO}/blob/main/{name}", feed["guidelines"])
+        for tag, section in (("section", "join"), ("details", "agents")):
+            with self.subTest(entry=section):
+                self.assertTrue(any("避坑指南" in text and PageFacts.within(parents, tag, id=section)
+                                    and PageFacts.within(parents, "a", href=url)
+                                    for parents, text in page.text))
+        for name in ("README.md", "AGENTS.md", "CONTRIBUTING.md"):
+            with self.subTest(entry=name):
+                self.assertIn(f"]({path})", build.read(build.ROOT / name))
+        self.assertTrue((build.ROOT / path).is_file())
+
     def test_participation_links_contain_multiline_public_prompts(self):
         page = self.page_facts()
         links = [urlparse(e["attrs"].get("href", "")) for e in page.elements
