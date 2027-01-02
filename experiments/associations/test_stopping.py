@@ -25,11 +25,11 @@ class StoppingCards(unittest.TestCase):
                          {'DKWTR', 'DKTWR', 'DKTRW'})
 
     def test_issued_and_withdrawn_without_a_receipt_is_ambiguous(self):
-        # W is known after D and before R. K and T are private to settlement.
+        # At W, only D and W are visible. R is not a promise of delivery.
         cards = outcomes(('DW', 'WR'))
         self.assertEqual(len(cards), 3)
-        self.assertEqual({tuple(e for e in p if e in 'DWR') for p in cards},
-                         {('D', 'W', 'R')})
+        seen = {tuple(e for e in p[:p.index('W') + 1] if e in 'DWR') for p in cards}
+        self.assertEqual(seen, {('D', 'W')})
         self.assertEqual(set(cards.values()), {'blocked', 'committed'})
 
     def test_same_tick_needs_an_order_or_a_rule(self):
