@@ -271,6 +271,45 @@ class LastGuess(unittest.TestCase):
                                     replace(IDEA, decision=replace(d, mode=wrong)))
                 self.assertEqual(replace(IDEA, decision=d).amend(EMPTY, ask), grant)
 
+    def test_a_hidden_side_path_is_a_destination_only_for_the_explorer(self):
+        from frame import Trace
+        # A's planning problem alone. Neither route is used as anyone's input.
+        left, mouth, side = (0, 0), (1, 0), (1, 1)
+        a = Body('A', left, 0, 0, thirst=1)
+        mind = Mind(past=(Trace(0, mouth, 'drink', 'drank', expected='drank'),
+                          Trace(1, left, 'move', 'moved', expected='moved'),
+                          Trace(2, left, 'rest', 'rested', expected='rested')))
+        visible = ((left, '.'), (mouth, '.'), ((2, 0), '~'), ((0, 1), '#'))
+        for tile, route in (('.', (Choice('move', mouth, reason='moved'), Choice('move', side, reason='moved'))),
+                            ('#', ())):
+            v = View(3, left, (*visible, (side, tile)), ())
+            thought = deliberate(a, mind, v, 'explore', None, ())
+            self.assertEqual(thought.plan, route)
+            self.assertIsNone(thought.pending)
+
+    def test_one_nearby_guess_same_fatigue_and_different_observations(self):
+        # B's decision alone. Both views and both questions are supplied here.
+        pond, here = (2, 0), (3, 0)
+        b = Body(K, here, 1, 3, thirst=0)
+        tiles = (((1, 0), '.'), (pond, '~'), (here, '.'), ((2, 1), '#'), ((3, 1), '#'))
+        past = Archive(K, (
+            Episode(0, 'drink', pond, '~', 'blocked', -1, 'drank', context=(True, True, False, True),
+                    goal='water', changes=(0, 0, -1, 0)),
+            Episode(1, 'wait', here, '.', 'still', 0, 'still', context=(True, True, False, True)),
+            Episode(2, 'drink', pond, '~', 'drank', 2, 'blocked', context=(False, True, False, True),
+                    goal='water', changes=(0, 3, -1, 0)),
+            Episode(3, 'wait', here, '.', 'still', -1, 'still', context=(False, True, False, False),
+                    changes=(-1, 0, 0, 0))))
+        case = Puzzle(K, 0, 2, Choice('drink', pond), '~', (('near', False),))
+        route = (Choice('drink', pond, reason='drank'),)
+        idea = Thought(K, 4, None, route, ('rest',), '', topic='probe')
+        empty = Program(K, 4, 'idle', (), '')
+        for near, occupied, refutes, mode in ((('A',), ((1, 0),), 'drank', 'adopt'), ((), (), 'blocked', 'pass')):
+            view = View(4, here, tiles, near, occupied)
+            q = Question('probe', (), '', puzzles=(case,), probe=case, refutes=refutes)
+            self.assertEqual(idea.weigh(b, view, past, empty, q).decision,
+                             Decision(mode, 'probe', route, empty, precedent=2, refutes=refutes))
+
     def test_the_grant_cannot_silently_change_what_would_refute_the_guess(self):
         self.assertIn('refutes', Decision.__dataclass_fields__)
         d = Decision('adopt', 'probe', ROUTE, EMPTY, precedent=6, refutes='blocked')

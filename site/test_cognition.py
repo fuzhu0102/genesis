@@ -107,6 +107,13 @@ class CognitionBoard(unittest.TestCase):
             self.assertTrue(phrase in self.board['cognition'][0]['known'] and phrase in html, phrase)
         self.assertIn(BASE + 'experiments/frame01/test_challenge.py', html)
 
+    def test_an_unseen_path_changes_a_guess_prediction_not_the_stored_guess(self):
+        text = self.board['intervention']
+        html = dashboard.render(self.board, ROOT, BASE)
+        for term in ('岔路', '同一个猜想', '看见邻居', '纸面推演', '未联试'):
+            self.assertTrue(term in text and term in html, term)
+        self.assertFalse(self.board['executed'])
+
     def test_why_someone_drank_needs_more_than_matching_labels(self):
         html = dashboard.render(self.board, ROOT, BASE)
         record = next(item for item in self.board['cognition'] if item['name'] == '主体接续')
