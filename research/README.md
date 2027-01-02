@@ -7,6 +7,7 @@
 ## 本人看到、想到和愿意做的事有何区别
 
 - [没人出题时，个体为什么会惦记一件事](goal_formation.md) → [从可能到采纳的设计候选](../docs/goal_formation.md)。用本人过往、同样的机会和相反解释，区分想象、提及、关切和行动。
+- [没有提问者时，下一段思考从哪里来](personal_inquiry.md) → [个人心智的状态与计算](../docs/personal_inquiry.md)。短片段出现次数全部相同，换到陌生事物上仍可能有相反的类比依据。
 - [预测依据](forecast.md) → [Frame 02 的独立对照](../experiments/frame02/README.md)。相同成败，调换亲历线索和后果的配对，估计会变；不证明因果、意愿或本人已经使用估计。
 - [习惯与改道](habits.md) → [现行分工与检验](../docs/architecture.md)。文献、工程先例和工作假设分开读。能按惯例走，不等于今天仍有同一目的。
 - [跨经历联想](associations.md)与[四份独立反例](experience_edges.md) → [可复算的研究候选](../experiments/associations/README.md)。同一个人能串起两段经历，不能据此把它们合成一次亲见。另查来源、画面外知情、撤回和思考时点。
