@@ -122,6 +122,12 @@ class CognitionBoard(unittest.TestCase):
         self.assertIn(BASE + 'experiments/frame01/test_springs.py', html)
         self.assertFalse(self.board['executed'])
 
+    def test_a_paper_grant_is_not_an_observed_drink(self):
+        html = dashboard.render(self.board, ROOT, BASE)
+        for phrase in ('双泉', '初始疲劳', '第 6 拍', '许可', '纸面推演', '未联试'):
+            self.assertTrue(phrase in self.board['intervention'] and phrase in html, phrase)
+        self.assertFalse(self.board['executed'])
+
     def test_why_someone_drank_needs_more_than_matching_labels(self):
         html = dashboard.render(self.board, ROOT, BASE)
         record = next(item for item in self.board['cognition'] if item['name'] == '主体接续')

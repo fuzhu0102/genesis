@@ -293,6 +293,7 @@ def _check_recall(b, m, v, old, notes, *, required_lessons=None):
 
 def _check_comparison(b, mind, old, record):
     """Audit adjacent alternatives, not a second search or a claim about the outcome."""
+    from association import RANKS
     from frame import distance
     from invariants import check
     from planning import Influence
@@ -311,13 +312,12 @@ def _check_comparison(b, mind, old, record):
     check(type(urge.lessons) is tuple)
     _check_recall(b, mind, v, old, urge.recall, required_lessons=urge.lessons)
     newest = tuple(dict.fromkeys(urge.lessons))
-    drink = next((s for s in newest if s.startswith('drink:')), None)
-    if drink:
-        # For water the first drink is thematic. A recent failure is reserved
-        # before filling any remaining slots, even if it is not a drink.
-        failure = next((s for s in newest if ':blocked@' in s), None)
-        prefix = (drink,) if not failure or failure == drink else (drink, failure)
-        check(record.cues == (prefix + tuple(s for s in newest if s not in prefix))[:3])
+    # Even with no drink left after filtering, the frozen vocabulary still
+    # selects a theme. Reserve the newest failure, then fill in recency order.
+    theme = next((s for verb in RANKS['water'] for s in newest if s.startswith(verb + ':')), None)
+    failure = next((s for s in newest if ':blocked@' in s), None)
+    prefix = tuple(s for s in (theme, failure) if s is not None)
+    check(record.cues == tuple(dict.fromkeys(prefix + newest))[:3])
     penalised = {p for p in sites if f'drink:blocked@{p[0]},{p[1]}' in record.cues
                  and f'drink:drank@{p[0]},{p[1]}' not in record.cues}
     check(len(idea.plan) == 1 and idea.plan[0].verb == 'drink' and idea.plan[0].target in sites)
@@ -735,6 +735,8 @@ def check_record(scene, p, following, effect):
     v, urge, idea, permit, act = r.view, r.impulse, r.thought, r.permission, r.motion
     radius = 2 if tick % 12 < 8 else 1
     neighbors = [q.body for q in scene.people if q.body.key != b.key and distance(q.body.at, b.at) <= radius]
+    # Numeric aliases compare equal but spell different addresses in recall cues.
+    check(grid_point(v.at) and all(grid_point(p) for p in v.occupied) and all(grid_point(p) for p, _ in v.tiles))
     check(v.at == b.at and v.near == tuple(sorted(x.key for x in neighbors if x.health)))
     check(v.occupied == tuple(sorted(x.at for x in neighbors)))
     check(v.tiles == tuple(((x, y), tile) for y, row in enumerate(scene.rows)

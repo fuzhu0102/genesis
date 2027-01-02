@@ -113,11 +113,90 @@ class Springs(unittest.TestCase):
             self.assertEqual(idea.amend(draft, WATER), allowed)
 
 
+class TwoSpringsOnPaper(unittest.TestCase):
+    """Separate checkpoints of the .~.~ argument, not a sequence of calls."""
+    at, left, right = (2, 0), (1, 0), (3, 0)
+    view = View(6, at, (((0, 0), '.'), (left, '~'), (at, '.'), (right, '~')), ('A',), ((0, 0),))
+    body = Body('B', at, 1, 0, thirst=1)
+    idle = Program('B', 6, 'idle', (), '')
+
+    def test_a_one_point_difference_changes_the_neighbours_proposal(self):
+        view = View(3, (0, 0), (((0, 0), '.'), (self.left, '~'), (self.at, '.')), ('B',), (self.at,))
+        ctx = (True, True, False, True)
+        events = (Episode(0, 'drink', self.left, '~', 'drank', 7, 'drank', context=ctx, goal='water',
+                          changes=(0, 8, -1, 0)),
+                  Episode(1, 'drink', self.left, '~', 'drank', 0, 'drank', context=ctx, goal='water',
+                          changes=(0, 1, -1, 0)),
+                  Episode(2, 'rest', (0, 0), '.', 'rested', 3, 'rested', context=(True, True, False, False),
+                          goal='rest', changes=(0, -1, 4, 0)))
+        for tired, goal in ((2, 'rest'), (1, 'water')):
+            urge = incline(Archive('A', events), Body('A', (0, 0), 0, tired, thirst=1), Mind(), view)
+            self.assertEqual((urge.goal, urge.proposal.score), (goal, 5))
+
+    def test_a_tie_between_two_puzzles_favours_the_earlier_question(self):
+        from agenda import Puzzle, consider
+        from experience import Impulse
+        left = Puzzle('B', 0, 0, Choice('drink', self.left), '~',
+                      (('near', False), ('tired', True), ('hunger', True), ('thirst', False)))
+        right = Puzzle('B', 2, 2, Choice('drink', self.right), '~',
+                       (('near', True), ('tired', False), ('hunger', False), ('thirst', True)))
+        urge = Impulse('B', 4, 'explore', Choice('wait'), (), (), '', '期待')
+        for puzzles in ((left, right), (right, left)):
+            question = consider(replace(self.body, thirst=0), Mind(), replace(self.view, tick=4),
+                                urge, (), '', None, puzzles=puzzles)
+            self.assertEqual((question.goal, question.probe), ('probe', left))
+
+    def _evidence(self, outcome):
+        from experience import Gist
+        early = (True, False, False, True)
+        events = (Episode(2, 'drink', self.right, '~', 'drank', 1, 'blocked', context=early,
+                          goal='water', changes=(0, 2, -1, 0)),
+                  Episode(3, 'rest', self.at, '.', 'rested', 0, 'rested', context=(True, True, False, False),
+                          goal='rest', changes=(-1, 0, 1, 0)),
+                  Episode(4, 'drink', self.left, '~', outcome, -1, 'blocked', context=(True, False, True, False),
+                          goal='probe', changes=(0, 0, -1, 0)),
+                  Episode(5, 'rest', self.at, '.', 'rested', 0, 'rested', context=(True, True, True, False),
+                          goal='rest', changes=(0, -1, 1, 0)))
+        groups = (Gist('drink', '~', '', (-2,), (early,), (('water', (0, 0, -1, 0)),)),
+                  Gist('rest', '.', '', (1,), ((True, True, False, True),), (('rest', (0, 0, 1, 0)),)))
+        return Archive('B', events, groups)
+
+    def test_the_proposal_is_opposite_to_the_planned_site_in_both_cases(self):
+        for result, proposal in (('blocked', self.left), ('drank', self.right)):
+            urge = incline(self._evidence(result), self.body, Mind(), self.view)
+            self.assertEqual((urge.goal, urge.proposal.target, urge.proposal.score), ('water', proposal, 1))
+            self.assertEqual(urge.lessons, ('rest:rested@2,0', f'drink:{result}@1,0',
+                                            'rest:rested@2,0', 'drink:drank@3,0'))
+
+    def test_only_one_of_the_two_outcomes_displaces_the_first_candidate(self):
+        for result, target, first in (('blocked', self.right, self.left), ('drank', self.left, None)):
+            cues = (f'drink:{result}@1,0', 'rest:rested@2,0', 'drink:drank@3,0')
+            idea = deliberate(self.body, Mind(), self.view, 'water', None, cues)
+            self.assertEqual((idea.plan, idea.bypassed), ((Choice('drink', target, reason='drank'),), first))
+
+    def test_ordinary_and_probe_dates_refer_to_different_springs(self):
+        for result, target, first, prior, source in (
+                ('blocked', self.right, self.left, 2, Influence(4, 'probe')),
+                ('drank', self.left, None, None, None)):
+            path = (Choice('drink', target, reason='drank'),)
+            idea = Thought('B', 6, None, path, (), '', topic='water', bypassed=first)
+            d = idea.weigh(self.body, self.view, self._evidence(result), self.idle, WATER).decision
+            self.assertEqual((d.mode, d.precedent, d.influence), ('adopt', prior, source))
+
+    def test_the_grant_names_the_adopted_site_not_the_old_source(self):
+        for target, first, prior, source in ((self.right, self.left, 2, Influence(4, 'probe')),
+                                            (self.left, None, None, None)):
+            path = (Choice('drink', target, reason='drank'),)
+            decision = Decision('adopt', 'water', path, self.idle, precedent=prior, influence=source)
+            idea = Thought('B', 6, None, path, (), '', topic='water', decision=decision, bypassed=first)
+            self.assertEqual(idea.amend(self.idle, WATER), Program('B', 6, 'thought', path, 'water'))
+
+
 class SavedComparison(unittest.TestCase):
     def _inspect(self, *, source=Influence(10, 'probe'), first=A, events=(MISSED, REST), groups=(),
                  lessons=('rest:rested@1,0', 'drink:blocked@0,0'),
                  cues=('drink:blocked@0,0', 'rest:rested@1,0'), chosen=RIGHT, expected='blocked', tasks=(),
-                 precedent=None, proposal=B):
+                 precedent=None, proposal=B, view=VIEW):
         from continuity import Record, Thread, check_record
         from effects import Effect
         from experience import Attempt, Impulse
@@ -144,7 +223,7 @@ class SavedComparison(unittest.TestCase):
         urge = Impulse('Q', 12, 'water', Choice('drink', proposal), (), lessons, '', '', alternatives=('water',))
         grant = Program('Q', 12, 'thought', (chosen,), 'water')
         motion = Motion('Q', 12, chosen, Skill('Q', (chosen,), chosen, 12, 12), 'approved')
-        record = Record(VIEW, urge, 'water', cues, idea, grant, motion, expected, WATER, IDLE)
+        record = Record(view, urge, 'water', cues, idea, grant, motion, expected, WATER, IDLE)
         mind = Mind(past=(*past, Trace(12, HERE, 'drink', 'drank', expected=expected)))
         after = replace(BODY, thirst=0, tired=1)
         following = Person(after, mind, Thread(archive, Skill('Q', last_tick=12), record))
@@ -160,6 +239,19 @@ class SavedComparison(unittest.TestCase):
                        dict(cues=('drink:blocked@0,0', 'drink:blocked@0,0'))):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 self._inspect(**change)
+
+    def test_equal_numeric_cells_cannot_erase_or_invent_a_displacement(self):
+        self._inspect()
+        both = dict(events=(replace(MISSED, tick=9, at=B, goal='water'), MISSED, REST),
+                    lessons=('rest:rested@1,0', 'drink:blocked@0,0', 'drink:blocked@2,0'),
+                    cues=('drink:blocked@0,0', 'rest:rested@1,0', 'drink:blocked@2,0'))
+        self._inspect(**both, chosen=LEFT, first=None, source=None)
+        for left, right, other in (((False, 0), B, dict(chosen=LEFT, first=None, source=None)),
+                                   (A, (2.0, 0), dict(both, precedent=9))):
+            view = replace(VIEW, tiles=((left, '~'), (HERE, '.'), (right, '~')))
+            self.assertEqual(view, VIEW)
+            with self.subTest(tiles=view.tiles), self.assertRaises(ValueError):
+                self._inspect(view=view, **other)
 
     def test_duplicate_failure_can_change_the_site_but_not_identify_one_source(self):
         history = (replace(MISSED, tick=9, goal='water'), MISSED, REST)
@@ -185,6 +277,20 @@ class SavedComparison(unittest.TestCase):
                       chosen=LEFT, first=None, source=None, proposal=A)
         with self.assertRaises(ValueError):
             self._inspect(groups=groups)
+        for cues in ((), ('rest:rested@1,0',) * 2):
+            with self.subTest(cues=cues), self.assertRaises(ValueError):
+                self._inspect(groups=groups, lessons=('rest:rested@1,0',), cues=cues,
+                              chosen=LEFT, first=None, source=None, proposal=A)
+
+    def test_non_drink_cues_still_have_a_theme_and_a_reserved_failure(self):
+        eat = Episode(9, 'eat', HERE, '.', 'ate', 0, 'ate', goal='food')
+        build = Episode(10, 'build', A, '~', 'blocked', -1, 'built', goal='explore')
+        history = dict(events=(eat, build, REST), lessons=('rest:rested@1,0', 'build:blocked@0,0', 'eat:ate@1,0'),
+                       first=None, source=None, chosen=LEFT, proposal=A, expected='drank')
+        self._inspect(**history, cues=('eat:ate@1,0', 'build:blocked@0,0', 'rest:rested@1,0'))
+        for wrong in (('eat:ate@1,0', 'rest:rested@1,0', 'build:blocked@0,0'), history['lessons']):
+            with self.subTest(cues=wrong), self.assertRaises(ValueError):
+                self._inspect(**history, cues=wrong)
 
     def test_a_resumed_path_must_not_claim_a_new_comparison(self):
         tasks = (Work('Q', 11, 'water', HERE, ((RIGHT,),), (), VIEW.tiles),)
