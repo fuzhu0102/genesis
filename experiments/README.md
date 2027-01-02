@@ -18,6 +18,16 @@
 
 [两次经历之间的联系](associations/README.md)用独立手填的个人记录查找共同线索，另有四份各自取材的纸面检验。[研究依据](../research/associations.md)说明为什么能找到关联仍不能证明本人愿意行动。未接入 Frame 02。
 
+### 独立边界与反例候选（待终审，各部件分开取材）
+
+对应[独立边界候选设计](../docs/mind_runtime.md)。以下每组仅在各自独立手填的匿名静态材料上核验，不跨部件传递结果、不替代终审验收、未运行闭环或真实模型。
+
+| 要核对什么 | 独立目录与说明 | 已知边界 |
+| --- | --- | --- |
+| 立场与执行分离、跨拍未完成进度、内生显著性与去偏见审计 | [mind_runtime](mind_runtime/README.md) · [显著性研究](../research/endogenous_salience.md) · [模型审计研究](../research/model_onboarding_audit.md) | 纯离线标准库检查；诊断替身仅验检测器区分力，真实通用模型准入需另行授权。 |
+| 多方证据账本、双方独立许可与保守事件地平线（W1–W7 / R1–R8） | [world_epistemics](world_epistemics/README.md) · [多方知情研究](../research/world_epistemics.md) | 世界仅提供接触到的证据而不代判信念；双方交付须双许可；未接入动态调度。 |
+| 计数器 PRNG 非干涉、SQLite 写隔离、计算终止分审与按时点名册灾损门禁 | [continuity_audit](continuity_audit/README.md) · [连续性与隔离令牌研究](../research/continuity_and_fencing.md) | 离线 SQLite 与只读清单门禁；不含真实回档/复活接口，`e3_status` 恒定 `continuity_unproven`。 |
+
 ## B02 旧工程与暂停路线
 
 - [Frame 01](frame01/README.md)：旧控制链退役。[入口](frame01/wiring.py)拒绝执行，[旧控制器](frame01/controller.py.txt)仅供静读。世界、运动、存储等旧部件的局部证据见[系统卡](../docs/progress/frame.json)。[早期视野与选择对照](frame01/test_frame.py)等旧测试里的指定选择不是新实现应该复现的行为。
