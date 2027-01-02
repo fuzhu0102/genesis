@@ -1,5 +1,7 @@
 # Frame 02 · 同样几次成败，为什么预期不同？
 
+[主线工作地图](../../docs/README.md) · [实验索引](../README.md) · [现行边界](../../docs/decisions/index.md) · [预测依据](../../research/forecast.md)
+
 [协作范围](https://github.com/fuzhu0102/genesis/issues/38#issuecomment-8304652770)｜本阶段不运行世界。无启动、恢复或模型部署入口。各项只给独立准备的匿名合成输入，不把一次输出送去做另一项检查。旧手写控制器不得导入。
 
 ## 先检验什么

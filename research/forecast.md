@@ -1,5 +1,7 @@
 # 同样两次落空、两次摘到，下一次的预期为什么不同？
 
+[主线工作地图](../docs/README.md) · [研究索引](README.md) · [Frame 02 的检查范围](../experiments/frame02/README.md) · [估计器](../experiments/frame02/forecast.py) · [独立对照](../experiments/frame02/test_forecast.py)
+
 先分开三个问题：本人见过什么，认为可能发生什么，愿意怎么做。这里检查前两项中的局部机制。预测器不读世界全档，不替人挑选办法。
 
 ## 为什么不先把经历折成得失
