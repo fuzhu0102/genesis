@@ -154,7 +154,143 @@ def _check_veto(mind, idea):
         check(all(c.verb not in expected for path in idea.work.frontier + idea.work.expanded for c in path))
 
 
-def _check_puzzles(b, v, prior, events, review, idea, urge, busy, standing=()):
+def _cue_subjects(b, m, v):
+    """Visible subjects of an association, including those later vetoed. No scores."""
+    from frame import distance
+    if b.tired:
+        yield 'rest', b.at, ''
+    fruit = 'fruit' in b.bag
+    if fruit and b.hunger:
+        yield 'eat', b.at, ''
+    last = m.past[-1] if m.past else None
+    for peer in v.near:
+        if not peer or peer == b.key:
+            continue
+        if fruit:
+            offered = last and (last.tick, last.peer, last.action, last.outcome) == (v.tick - 1, peer, 'offer', 'offered')
+            yield 'give' if offered else 'offer', b.at, peer
+        elif peer in m.inbox:
+            yield 'take', b.at, peer
+    for point, tile in v.tiles:
+        if distance(point, b.at) > 1:
+            continue
+        if tile == '*' and not fruit:
+            yield 'pick', point, ''
+        if tile == '~' and b.thirst:
+            yield 'drink', point, ''
+        if point != b.at and point not in v.occupied and tile in ('.', '*', '+', '='):
+            yield 'move', point, ''
+            if (b.at, '!') in v.tiles:  # shelter and ordinary movement share a cue
+                yield 'move', point, ''
+
+
+def _revised(e, events):
+    value = e.value
+    following = (t for t in events if t.tick > e.tick)
+    for lag, later in enumerate(following, 1):
+        if lag > 3 or later.tick != e.tick + lag:
+            break
+        value += int(later.relief / (2 ** lag))
+    return value
+
+
+def _check_recall(b, m, v, old, notes):
+    """Check positive source claims, not completeness, action scores or a new choice."""
+    from collections import Counter
+    from fractions import Fraction
+    from invariants import check
+    check(type(notes) is tuple and all(type(s) is str for s in notes))
+    if not notes:
+        return
+    def label(e):
+        return f'{e.verb}:{e.outcome}@{e.at[0]},{e.at[1]}'
+    events, tiles = old.archive.episodes, dict(v.tiles)
+    allowed = Counter()
+    focus = old.record.thought.pending if old.record else None
+    if focus:
+        allowed[f'未决#{focus.tick} {focus.goal} 同类线索优先'] += 1
+    shock = next((e for e in reversed(events) if e.relief and e.expected and e.outcome != e.expected), None)
+    if shock and v.tick - shock.tick < 3:
+        change = (3 - (v.tick - shock.tick)) * (1 if shock.relief > 0 else -1)
+        allowed[f'余波#{shock.tick} {label(shock)} 预期{shock.expected} 探索{change:+d}'] += 1
+    now = (bool(v.near), bool(b.tired), bool(b.hunger), bool(b.thirst))
+    seen = set()
+    for verb, at, peer in _cue_subjects(b, m, v):
+        key = verb, tiles[at], peer
+        seen.add(key)
+        cue = f'{verb}/{tiles[at]}/{peer or at}'
+        exact = [(e, _revised(e, events)) for e in events if (e.verb, e.tile, e.peer) == key]
+        pooled = [(x, y) for g in old.archive.gists if (g.verb, g.tile, g.peer) == key
+                  for x, y in zip(g.contexts or ((),) * len(g.values), g.values, strict=True)]
+        samples = [(e.context, value) for e, value in exact] + pooled
+        gaps = {}
+        for i, name in enumerate(('近邻', '疲劳', '饥饿', '口渴')):
+            sides = [[y for x, y in samples if x and x[i] == flag] for flag in (True, False)]
+            if all(sides):
+                a, z = (Fraction(sum(xs), len(xs)) for xs in sides)
+                if a != z:
+                    gaps[i, name] = abs(a - z)
+        leaders = [k for k in gaps if gaps[k] == max(gaps.values())]
+        axis = None
+        if len(leaders) == 1:
+            axis, name = leaders[0]
+            allowed[f'{cue} {name}={now[axis]}，按个人经历区分，未证实因果'] += 1
+        for e, value in exact:
+            if axis is not None and (not e.context or e.context[axis] != now[axis]):
+                continue
+            basis = '亲历' if e.at == at else '类比'
+            allowed[f'{cue} ← {basis}#{e.tick} {label(e)} 预期{e.expected or "未知"} 值{e.value:+d}'] += 1
+            if value != e.value:
+                allowed[f'后续#{e.tick} 当时{e.value:+d} 现估{value:+d}，未证实因果'] += 1
+        values = [y for x, y in pooled if axis is None or x and x[axis] == now[axis]]
+        if values:
+            allowed[f'{cue} ← 概括 同类{len(values)}次 合计{sum(values):+d}'] += 1
+    for e in events:
+        if not e.peer and (e.verb, e.tile, '') not in seen and (e.at, e.tile) in v.tiles:
+            allowed[f'旧址#{e.tick} {label(e)} 地形{e.tile}'] += 1
+    check(Counter(notes) <= allowed)
+
+
+def _check_inhibition(b, v, archive, reported):
+    """A missing signal needs just as much scrutiny as a reported one."""
+    from experience import Flinch
+    from frame import distance
+    from invariants import check
+    latest = {e.at: e for e in archive.episodes if e.verb == 'move'}
+    used = {a.attempted.target: a.tick for a in archive.attempts if a.barrier == 'conditioned pause'}
+    candidates = [e for at, e in latest.items() if e.expected == 'moved' and e.outcome == 'blocked'
+                  and e.relief < 0 and e.context and e.context[0] == bool(v.near)
+                  and distance(b.at, at) == 1 and (at, e.tile) in v.tiles and at not in v.occupied
+                  and used.get(at, -1) <= e.tick]
+    source = max(candidates, key=lambda e: e.tick, default=None)
+    check(reported == (Flinch(b.key, v.tick, source.at, source.tick) if source else None))
+
+
+def _check_probe_priority(b, v, events, gists, standing, urge, review):
+    """A documented improvement can preempt an otherwise available probe."""
+    from invariants import check
+    totals = {}
+    history = [(e.goal, e.verb, e.peer, e.changes) for e in events]
+    history.extend((goal, g.verb, g.peer, delta) for g in gists for goal, delta in g.effects)
+    for goal, verb, peer, delta in history:
+        if not goal or goal not in urge.alternatives or verb in standing or verb == 'wait':
+            continue
+        exchange = Choice(verb, peer=peer) if peer else None
+        if peer and (peer not in v.near or exchange not in urge.exchanges):
+            continue
+        h, w, t, hp = delta
+        amount = min(b.hunger, h) + min(b.thirst, w) + min(b.tired, t) + 8 * hp
+        total, count = totals.get((goal, exchange), (0, 0))
+        totals[goal, exchange] = total + amount, count + 1
+    base, n = totals.get(('explore', None), (0, 0))
+    winner = None
+    for key, (value, size) in totals.items():
+        if n and value * n > base * size:
+            winner, base, n = key, value, size
+    check((review.goal, review.exchange) == winner if winner else review.probe is not None)
+
+
+def _check_puzzles(b, v, prior, events, review, idea, urge, busy, standing=(), gists=()):
     """Account for each surviving or refuted prediction, without asking the planner again."""
     from agenda import Puzzle
     from frame import distance
@@ -196,10 +332,9 @@ def _check_puzzles(b, v, prior, events, review, idea, urge, busy, standing=()):
     check(review.puzzles == tuple(pending.values()) and review.released == closed)
     q = review.probe
     check((review.goal == 'probe') == (q is not None))
-    if q is None:
+    if busy or urge.goal != 'explore':
+        check(q is None)
         return
-    check(q in review.puzzles and urge.goal == 'explore' and not busy and not review.exchange)
-    check(not idea.work and not idea.held and not idea.rejected and idea.topic == review.goal)
     observed = dict(zip(names, (bool(v.near), bool(b.tired), bool(b.hunger), bool(b.thirst))))
     def split(p):
         c = p.action
@@ -213,6 +348,12 @@ def _check_puzzles(b, v, prior, events, review, idea, urge, busy, standing=()):
         n = len(p.guesses)
         agree = sum(observed[name] == sign for name, sign in p.guesses)
         return min(agree, n - agree), n
+    if any(split(p)[0] for p in review.puzzles):
+        _check_probe_priority(b, v, events, gists, standing, urge, review)
+    if q is None:
+        return
+    check(q in review.puzzles and not review.exchange)
+    check(not idea.work and not idea.held and not idea.rejected and idea.topic == review.goal)
     score, size = split(q)
     check(score > 0)
     for p in review.puzzles:
@@ -313,6 +454,22 @@ def _check_decision(b, v, archive, draft, review, idea, visited=()):
     key = first.verb, first.target, first.peer
     target = first.target or b.at
     check(target in dict(v.tiles))
+    if review.goal == 'probe':
+        q = review.probe
+        check(q in review.puzzles and q.owner == b.key and q.latest < v.tick - 1 and not draft.aim
+              and not idea.held and d.progress is None and key not in blocked)
+        ref = next((e for e in archive.episodes if e.tick == q.latest and not e.peer
+                    and (e.verb, e.at, e.tile) == (first.verb, target, q.tile)), None)
+        check(d.precedent == (ref.tick if ref else None))
+        readings = {'near': v.near, 'tired': b.tired, 'hunger': b.hunger, 'thirst': b.thirst}
+        misses = sum(bool(readings[name]) != sign for name, sign in q.guesses)
+        check(0 < misses < len(q.guesses))
+        costly = False
+        if ref and ref.outcome == 'blocked':
+            h, w, t, hp = ref.changes
+            costly = hp < 0 or (h < 0 and b.hunger > 0) or (w < 0 and b.thirst > 0) or (t < 0 and b.tired > 0)
+        check(d.mode == ('pass' if costly and 2 * misses > len(q.guesses) else 'adopt'))
+        return
     matches = [e for e in archive.episodes if (e.verb, e.at, e.peer) == (first.verb, target, first.peer)
                and e.goal == review.goal and (e.at, e.tile) in v.tiles]
     ref = matches[-1] if matches else None
@@ -363,6 +520,7 @@ def check_record(scene, p, following, effect):
     # question, reorder the observed outcomes, or count one episode twice.
     evidence = (f'{e.verb}:{e.outcome}@{e.at[0]},{e.at[1]}' for e in reversed(old.archive.episodes))
     check(all(lesson in evidence for lesson in urge.lessons))
+    _check_recall(b, p.mind, v, old, urge.recall)
     _check_veto(p.mind, idea)
     if idea.work:
         check(idea.work.origin == b.at and idea.work.tiles == tuple(sorted(v.tiles))
@@ -395,24 +553,15 @@ def check_record(scene, p, following, effect):
     denied = {(c.verb, c.target, c.peer) for c in r.review.objections + idea.rejected}
     _check_inquiry(b, old, urge, r.review)
     draft, routine, path = r.prepared, urge.routine, permit.grant
+    brake = urge.flinch
+    _check_inhibition(b, v, old.archive, brake)
     _check_puzzles(b, v, old.record.review.puzzles if old.record else (), old.archive.episodes,
-                   r.review, idea, urge, bool(old.tasks or draft.aim or old.resistance), p.mind.veto)
+                   r.review, idea, urge, bool(old.tasks or draft.aim or old.resistance), p.mind.veto, old.archive.gists)
     if r.review.probe:
         c = r.review.probe.action
         x, y = c.target
         check(r.cues == tuple(dict.fromkeys(s for s in urge.lessons if s.startswith(c.verb + ':')
                                             and s.endswith(f'@{x},{y}'))))
-    brake = urge.flinch
-    if brake:
-        check((brake.owner, brake.tick) == (b.key, tick) and distance(b.at, brake.at) == 1)
-        sample = next((e for e in reversed(old.archive.episodes)
-                       if e.verb == 'move' and e.at == brake.at), None)
-        check(sample and sample.tick == brake.evidence and sample.expected == 'moved'
-              and sample.outcome == 'blocked' and sample.relief < 0 and sample.context
-              and sample.context[0] == bool(v.near) and (brake.at, sample.tile) in v.tiles
-              and brake.at not in v.occupied)
-        check(not any(t.tick > sample.tick and t.barrier == 'conditioned pause'
-                      and t.attempted.target == brake.at for t in old.archive.attempts))
     if routine:
         check((routine.owner, routine.tick) == (b.key, tick) and 'move' not in p.mind.veto)
     if routine and routine.practice:
@@ -442,7 +591,7 @@ def check_record(scene, p, following, effect):
     mode = idea.decision.mode if idea.decision else None
     override = mode == 'adopt'
     intended = idea.plan if override else draft.grant
-    if mode == 'defer' and intended:
+    if mode in ('defer', 'pass') and intended:
         first, queued = idea.plan[0], intended[0]
         if (first.verb, first.target, first.peer) == (queued.verb, queued.target, queued.peer):
             check(not path and permit.stop)
@@ -515,11 +664,7 @@ def check_record(scene, p, following, effect):
     pool = {(g.verb, g.tile, g.peer): g for g in old.archive.gists}
     for expired in old.archive.episodes[:-3]:
         key = expired.verb, expired.tile, expired.peer
-        value = expired.value
-        for lag, later in enumerate(old.archive.episodes[1:], 1):
-            if later.tick != expired.tick + lag:
-                break
-            value += int(later.relief / (2 ** lag))
+        value = _revised(expired, old.archive.episodes)
         prior = pool.pop(key, Gist(*key, ()))
         contexts = (*(prior.contexts or ((),) * len(prior.values))[-3:], expired.context)
         effects = (*prior.effects[-3:], (expired.goal, expired.changes))

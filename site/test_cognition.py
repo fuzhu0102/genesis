@@ -12,6 +12,12 @@ BASE = 'https://github.com/fuzhu0102/genesis/blob/' + 'a' * 40 + '/'
 
 
 class CognitionBoard(unittest.TestCase):
+    def test_a_missed_chance_is_not_a_lost_question(self):
+        html = dashboard.render(self.board, ROOT, BASE)
+        for term in ('这次不试', '疑问还在', '不再在意', '漏报条件停步', '未联试'):
+            self.assertIn(term, self.board['intervention'] + self.board['cognition'][0]['known'])
+            self.assertTrue(term in html, term)
+
     def test_opposition_is_local_and_the_unselected_plan_remains_auditable(self):
         html = dashboard.render(self.board, ROOT, BASE)
         for term in ('反对喝水', '原先准备的右移', '未采用的方案', '研究依据', 'research/choice.md'):

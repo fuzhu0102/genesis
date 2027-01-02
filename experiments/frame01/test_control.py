@@ -25,6 +25,25 @@ def judged(t, draft, mode='adopt', progress=None, precedent=None):
 
 
 class Control(TestCase):
+    def test_passing_up_a_probe_grants_nothing_and_only_stops_the_matching_step(self):
+        from agenda import Puzzle
+        clue = Puzzle('N', 2, 2, STEP, '.', (('near', True), ('tired', False), ('hunger', True)))
+        ask = Question('probe', (), '', puzzles=(clue,), probe=clue)
+        t = replace(OPEN, work=None, topic='probe', plan=(replace(STEP, reason='moved'),))
+        idle = control.Program('N', 5, 'idle', (), '')
+        habit = control.Program('N', 5, 'habit', (STEP,), '')
+        other = replace(habit, grant=(Choice('move', (1, 0)),))
+        for draft, result in ((idle, idle), (other, other),
+                              (habit, control.Program('N', 5, 'decline', (), '', STEP.target))):
+            with self.subTest(draft=draft):
+                decision = judged(t, draft, 'pass', precedent=2)
+                self.assertEqual(decision.amend(draft, ask), result)
+        for wrong in (replace(ask, probe=None), replace(ask, puzzles=())):
+            with self.assertRaises(ValueError):
+                judged(t, idle, 'pass', precedent=2).amend(idle, wrong)
+        with self.assertRaises(ValueError):
+            judged(replace(t, topic='water'), idle, 'pass', precedent=2).amend(idle, WATER)
+
     def test_opposing_a_drink_does_not_cancel_or_correct_a_step(self):
         drink = Choice('drink', (2, 1), reason='drank')
         question = replace(WATER, objections=(Choice('drink', drink.target),))

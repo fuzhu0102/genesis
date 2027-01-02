@@ -60,6 +60,14 @@ def _key(c):
     return c.verb, c.target, c.peer
 
 
+def _bound_probe(owner, tick, plan, question):
+    q = question.probe
+    if (question.goal != 'probe' or not q or q not in question.puzzles or q.owner != owner
+            or q.latest >= tick - 1 or len(plan) != 1 or _key(q.action) != _key(plan[0])):
+        raise ValueError('unbound probe')
+    return q
+
+
 @dataclass(frozen=True)
 class Thought:
     owner: str
@@ -97,6 +105,27 @@ class Thought:
         denied = {_key(c) for c in question.objections + self.rejected}
         target = first.target or body.at
         kind = dict(view.tiles).get(target)
+        if self.topic == 'probe':
+            q = _bound_probe(self.owner, self.tick, self.plan, question)
+            if q.tile != kind or draft.aim or first.verb in self.veto or _key(first) in denied:
+                raise ValueError('unavailable probe')
+            now = dict(near=bool(view.near), tired=bool(body.tired), hunger=bool(body.hunger),
+                       thirst=bool(body.thirst))
+            yes = sum(now[name] == sign for name, sign in q.guesses)
+            if not 0 < yes < len(q.guesses):
+                raise ValueError('no competing predictions')
+            # A personal cost can outlive the original purpose. A question
+            # alone, however, is not evidence for a dated cost.
+            prior = next((e for e in reversed(archive.episodes) if e.tick == q.latest
+                          and (e.verb, e.at, e.tile, e.peer) == (first.verb, target, kind, '')), None)
+            burden = prior and prior.outcome == 'blocked' and (prior.changes[3] < 0 or any(
+                need and change < 0 for need, change in zip((body.hunger, body.thirst, body.tired),
+                                                           prior.changes[:3])))
+            # Engineering hypothesis: when more explanations predict a miss
+            # and a cost still matters, pass up this occasion, not the puzzle.
+            mode = 'pass' if burden and yes < len(q.guesses) - yes else 'adopt'
+            return replace(self, decision=Decision(mode, self.topic, self.plan, draft,
+                                                   precedent=prior.tick if prior else None))
         example = next((e for e in reversed(archive.episodes)
                         if (e.goal, e.verb, e.peer, e.at, e.tile) ==
                         (self.topic, first.verb, first.peer, target, kind)), None)
@@ -138,10 +167,15 @@ class Thought:
         d = self.decision
         if (bool(self.plan) != bool(d) or d and (
                 (d.topic, d.candidate, d.alternative) != (self.topic, self.plan, draft)
-                or d.mode not in ('adopt', 'oppose', 'keep', 'defer')
+                or d.mode not in ('adopt', 'oppose', 'keep', 'defer', 'pass')
                 or d.mode == 'keep' and (draft.source != 'ongoing' or not draft.grant or d.progress != self.tick - 1)
                 or d.mode == 'defer' and d.precedent != self.tick - 1)):
             raise ValueError('candidate lacks a matching decision')
+        if d and (self.topic == 'probe' or d.mode == 'pass'):
+            q = _bound_probe(self.owner, self.tick, self.plan, question)
+            if (d.mode not in ('adopt', 'pass') or self.held or draft.aim or d.progress is not None
+                    or d.mode == 'pass' and d.precedent != q.latest):
+                raise ValueError('invalid probe decision')
         denied = {_key(c) for c in self.rejected + question.objections}
         if 'wait' in self.veto or _key(Choice('wait')) in denied:
             raise ValueError('cannot remove abstention')
@@ -152,7 +186,7 @@ class Thought:
         override = d and d.mode == 'adopt'
         path = self.plan if override else draft.grant
         for i, c in enumerate(path):
-            paused = i == 0 and d and d.mode == 'defer' and _key(c) == _key(self.plan[0])
+            paused = i == 0 and d and d.mode in ('defer', 'pass') and _key(c) == _key(self.plan[0])
             if c.verb in self.veto or _key(c) in denied or paused:
                 path = path[:i]
                 break

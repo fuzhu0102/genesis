@@ -24,6 +24,36 @@ OLD = Program(K, 4, 'ongoing', (EAT,), 'food')
 
 
 class Adoption(unittest.TestCase):
+    def test_a_useful_probe_can_be_passed_up_without_discarding_the_question(self):
+        from agenda import Puzzle
+        puzzle = Puzzle(K, 0, 0, Choice('drink', POND), '~',
+                        (('near', False), ('tired', True), ('hunger', True), ('thirst', False)))
+        question = Question('probe', (), '', puzzles=(puzzle,), probe=puzzle)
+        route = replace(PLAN, topic='probe', tick=2)
+        view = replace(VIEW, tick=2, near=('B',))
+        b = Body(K, HERE, 0, 1, thirst=1)
+        idle = replace(IDLE, tick=2)
+        loss = Episode(0, 'drink', POND, '~', 'blocked', -1, 'drank', context=(True, False, False, True),
+                       goal='water', changes=(0, 0, -1, 0))
+        # The last attempt was for water, not research. Its cost still matters.
+        for body, history, mode, date in (
+                (b, (loss,), 'pass', 0),
+                (replace(b, hunger=1), (loss,), 'adopt', 0),
+                (replace(b, hunger=1, tired=0), (loss,), 'adopt', 0),
+                (b, (replace(loss, at=(2, 0)),), 'adopt', None),
+                (b, (replace(loss, changes=(-1, 0, 0, 0)),), 'adopt', 0),
+                (b, (), 'adopt', None)):
+            with self.subTest(body=body, history=history):
+                t = route.weigh(body, view, Archive(K, history), idle, question)
+                self.assertEqual((t.decision.mode, t.decision.precedent), (mode, date))
+                self.assertEqual(t.plan, (DRINK,))
+                self.assertIsNone(t.pending)  # A probe is not a reusable route.
+                self.assertFalse(t.veto or t.rejected)
+        for invalid in (replace(question, probe=None), replace(question, puzzles=()),
+                        replace(question, probe=replace(puzzle, owner='Z'))):
+            with self.assertRaises(ValueError):
+                route.weigh(b, view, Archive(K, (loss,)), idle, invalid)
+
     def test_a_new_solution_alone_is_not_permission(self):
         for draft in (IDLE, OLD):
             with self.assertRaises(ValueError):

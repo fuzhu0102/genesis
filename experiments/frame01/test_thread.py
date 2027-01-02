@@ -15,6 +15,114 @@ from effects import Effect
 
 
 class ThreadTests(unittest.TestCase):
+    def test_recall_has_a_visible_subject_and_a_bounded_source(self):
+        from continuity import Thread, _check_recall
+        from experience import Gist
+        b = Body('B', (1, 0), 0, 0, thirst=1)
+        v = View(4, b.at, (((0, 0), '~'), (b.at, '.'), ((2, 0), '~')), ('A',), ((3, 0),))
+        same, other = (True, False, False, True), (False, False, False, True)
+        episodes = (Episode(2, 'drink', (0, 0), '~', 'blocked', -1, 'drank', context=same),
+                    Episode(3, 'rest', b.at, '.', 'rested', 4, 'rested', context=same))
+        gist = Gist('drink', '~', '', (1, 3), (same, other))
+        old = Thread(Archive('B', episodes, (gist,)), Skill('B', last_tick=3))
+        notes = ('余波#2 drink:blocked@0,0 预期drank 探索-1',
+                 'drink/~/(0, 0) 近邻=True，按个人经历区分，未证实因果',
+                 'drink/~/(0, 0) ← 亲历#2 drink:blocked@0,0 预期drank 值-2',
+                 '后续#2 当时-2 现估+0，未证实因果', 'drink/~/(0, 0) ← 概括 同类1次 合计+1',
+                 'drink/~/(2, 0) ← 类比#2 drink:blocked@0,0 预期drank 值-2',
+                 '后续#2 当时-2 现估+0，未证实因果', '旧址#3 rest:rested@1,0 地形.')
+        _check_recall(b, Mind(), v, old, notes)
+        for wrong in (notes[0].replace('-1', '+1'), notes[1].replace('近邻', '饥饿'),
+                      notes[2].replace('亲历', '类比'), notes[3].replace('+0', '-2'),
+                      notes[4].replace('1次 合计+1', '2次 合计+4'), notes[5].replace('类比', '亲历'),
+                      notes[2].replace('(0, 0)', '(4, 0)'), '旧址#2 drink:blocked@0,0 地形~'):
+            with self.subTest(note=wrong), self.assertRaises(ValueError):
+                _check_recall(b, Mind(), v, old, (wrong,))
+        with self.assertRaises(ValueError):
+            _check_recall(b, Mind(), v, old, notes + (notes[3],))
+
+    def test_only_a_better_supported_alternative_can_preempt_an_available_probe(self):
+        from agenda import Puzzle, Question
+        from continuity import _check_puzzles
+        from experience import Gist
+        b = Body('B', (0, 0), 2, 1, thirst=3)
+        v = View(6, b.at, ((b.at, '.'), ((1, 0), '~')), ())
+        case = Puzzle('B', 0, 0, Choice('drink', (1, 0)), '~', (('near', False), ('hunger', False)))
+        ask = Question('probe', (), '', puzzles=(case,), probe=case)
+        wish = Impulse('B', 6, 'explore', Choice('move', (0, 1)), (), (), '', '',
+                       alternatives=('explore', 'water', 'rest'))
+        base = Episode(5, 'move', b.at, '.', 'moved', -1, 'moved', goal='explore', changes=(0, 0, -1, 0))
+        rest = Gist('rest', '.', '', (1,), effects=(('rest', (0, 0, 1, 0)),))
+        water = Gist('drink', '~', '', (2,), effects=(('water', (0, 3, -1, 0)),))
+        def inspect(goal, events, groups):
+            route = (Choice('drink', (1, 0), reason='drank'),) if goal == 'probe' else ()
+            t = Thought('B', 6, None, route, (), '', topic=goal)
+            q = ask if route else replace(ask, probe=None, goal=goal)
+            _check_puzzles(b, v, (case,), events, q, t, wish, False, (), groups)
+        inspect('probe', (), (rest, water))  # No baseline to compare with.
+        inspect('water', (base,), (rest, water))
+        inspect('rest', (base,), (rest,))
+        for wrong in ('probe', 'rest', 'explore'):
+            with self.subTest(goal=wrong), self.assertRaises(ValueError):
+                inspect(wrong, (base,), (rest, water))
+
+    def test_passing_up_an_opportunity_preserves_the_puzzle_not_a_future_grant(self):
+        from agenda import Puzzle, Question
+        from continuity import Record, Thread, check_record
+        from experience import Attempt
+        k, here, pond = 'B', (2, 0), (1, 0)
+        b = Body(k, here, 0, 1, thirst=1)
+        v = View(2, here, (((0, 0), '.'), (pond, '~'), (here, '.')), ('A',), ((0, 0),))
+        wait, drink = Choice('wait'), Choice('drink', pond, reason='drank')
+        case = Puzzle(k, 0, 0, Choice('drink', pond), '~',
+                      (('near', False), ('tired', True), ('hunger', True), ('thirst', False)))
+        ask = Question('probe', (), '', puzzles=(case,), probe=case)
+        idle = Program(k, 2, 'idle', (), '')
+        earlier = replace(idle, tick=1)
+        wish = Impulse(k, 2, 'explore', Choice('wait', reason='暂缓'), (),
+                       ('wait:still@2,0', 'drink:blocked@1,0'), 'explore:wait:(2, 0)', '戒备',
+                       recall=('余波#0 drink:blocked@1,0 预期drank 探索-1',
+                               'drink/~/(1, 0) ← 亲历#0 drink:blocked@1,0 预期drank 值-2',
+                               '旧址#1 wait:still@2,0 地形.'), alternatives=('water',))
+        veto = ('rest',)
+        old = Record(replace(v, tick=1), replace(wish, tick=1, lessons=(), recall=()), 'explore', (),
+                     Thought(k, 1, None, (), veto, '', topic='explore'), earlier,
+                     Motion(k, 1, wait, Skill(k, last_tick=1), 'idle'), 'still',
+                     Question('explore', (), '', puzzles=(case,)), earlier)
+        context = (True, True, False, True)
+        miss = Episode(0, 'drink', pond, '~', 'blocked', -1, 'drank', context=(True, False, False, True),
+                       goal='water', changes=(0, 0, -1, 0))
+        history = (miss, Episode(1, 'wait', here, '.', 'still', 0, 'still', context=context))
+        attempts = (Attempt(0, drink, (0, 1, 0, 6), ''),)
+        before = Thread(Archive(k, history, attempts=attempts), Skill(k, last_tick=1), old)
+        past = (Trace(0, here, 'drink', 'blocked', expected='drank'), Trace(1, here, 'wait', 'still', expected='still'))
+        p = Person(b, Mind(veto=veto, past=past), before)
+        scene = Scene(2, ('.~.',), (p, Person(Body('A', (0, 0), 0, 0), Mind())))
+        after = replace(b, thirst=2)
+        event = Episode(2, 'wait', here, '.', 'still', -1, 'still', context=context, changes=(0, -1, 0, 0))
+        d = Decision('pass', 'probe', (drink,), idle, precedent=0)
+        t = Thought(k, 2, None, (drink,), veto, '', topic='probe', decision=d)
+        skill = Skill(k, last_tick=2)
+        mind = Mind(veto=veto, past=(*past, Trace(2, here, 'wait', 'still', expected='still')))
+        def inspect(idea=t, q=ask, u=wish):
+            cues = ('drink:blocked@1,0',) if q.probe else ()
+            r = Record(v, u, q.goal, cues, idea, idle, Motion(k, 2, wait, skill, 'idle'), 'still', q, idle)
+            following = Thread(Archive(k, (*history, event), attempts=attempts), skill, r,
+                               (idea.pending,) if idea.pending else ())
+            check_record(scene, p, Person(after, mind, following), Effect(after, 'still', 2, wait))
+        with self.subTest(case='considered but deliberately passed up'):
+            inspect()
+        omitted = replace(ask, goal='explore', probe=None)
+        for goal in ('explore', 'water'):
+            with self.subTest(erased=goal), self.assertRaises(ValueError):
+                inspect(Thought(k, 2, None, (), veto, '', topic=goal), replace(omitted, goal=goal))
+        for bad in (replace(t, decision=replace(d, precedent=None)), replace(t, decision=replace(d, mode='adopt')),
+                    replace(t, held=Work(k, 2, 'probe', here, ((drink,),), (), v.tiles, v.occupied, (), veto))):
+            with self.assertRaises(ValueError):
+                inspect(bad)
+        with self.assertRaises(ValueError):
+            inspect(q=replace(ask, puzzles=()))
+
     def test_old_personal_questions_cannot_be_forgotten_retargeted_or_closed_without_evidence(self):
         from agenda import Puzzle, Question
         import continuity
@@ -86,11 +194,17 @@ class ThreadTests(unittest.TestCase):
         permit = Program(k, 8, 'thought', (drink,), 'probe')
         motion = Motion(k, 8, drink, Skill(k, (drink,), drink, 8, 8), 'approved')
         trace = Trace(8, here, 'drink', 'drank', expected='drank')
-        def inspect(cues=(), review=ask, decision=thought):
-            r = Record(v, replace(wish, lessons=cues), 'probe', cues, decision, permit, motion, 'drank', review, idle)
+        def inspect(cues=(), review=ask, decision=thought, recall=()):
+            r = Record(v, replace(wish, lessons=cues, recall=recall), 'probe', cues, decision, permit, motion, 'drank', review, idle)
             thread = Thread(Archive(k, (*past, event), (), (attempt,)), Skill(k, last_tick=8), r)
             check_record(scene, p, Person(after, Mind(past=(trace,)), thread), Effect(after, 'drank', 8, drink))
         inspect()
+        inspect(recall=('旧址#7 wait:still@2,0 地形.',))
+        for false_note in ('drink/~/(1, 0) ← 亲历#0 drink:blocked@1,0 预期drank 值-2',
+                           'drink/~/(1, 0) ← 概括 同类1次 合计-2', '旧址#7 wait:still@1,0 地形.',
+                           '未决#7 water 同类线索优先', '余波#7 wait:still@2,0 预期drank 探索-2'):
+            with self.subTest(invented=false_note), self.assertRaises(ValueError):
+                inspect(recall=(false_note,))
         with self.assertRaises(ValueError):
             inspect(('drink:blocked@1,0',))  # both lists agree, yet no episode supplies this cue
         with self.assertRaises(ValueError):
@@ -620,6 +734,39 @@ class ThreadTests(unittest.TestCase):
             after = Person(a, Mind(past=(*past, Trace(3, at, 'wait', 'still', expected='still'))), t)
             check_record(scene, p, after, Effect(a, 'still', 3, wait))
         inspect('conditioned pause', Flinch(k, 3, dest, 0))
+        # The same prior question is informative when nearby and thirsty.
+        # Without the signal, even a forged successful move could appear legitimate.
+        from agenda import Puzzle
+        from experience import Practice
+        puzzle = Puzzle(k, 0, 0, Choice('move', dest), '.',
+                        (('near', False), ('tired', True), ('hunger', True), ('thirst', True)))
+        previous = replace(prior.record, review=replace(prior.record.review, puzzles=(puzzle,)))
+        owner = replace(p, thread=replace(prior, record=previous))
+        world = replace(scene, people=(owner, scene.people[1]))
+        review = Question('probe', (), '', puzzles=(puzzle,), probe=puzzle)
+        base = record(3, 'approved', None, left, (step,))
+        adopted = replace(base.thought, topic='probe', decision=replace(base.thought.decision, topic='probe'))
+        move = Motion(k, 3, step, Skill(k, (step,), step, 3, 3), 'approved')
+        fake = replace(base, review=review, considered='probe', thought=adopted, permission=replace(base.permission, aim='probe'),
+                       motion=move, expected='blocked')
+        crossed = replace(a, at=dest, tired=1)
+        leg = Episode(3, 'move', dest, '.', 'moved', -2, 'blocked', context=(True, False, False, True),
+                      goal='probe', changes=(-1, 0, -1, 0), stride=(-1, 0))
+        attempt = Attempt(3, step, (0, 1, 0, 6), '')
+        claimed = Archive(k, (*history, leg), (), (*attempts, attempt), (Practice('.', (-1, 0), 1),))
+        walked = Person(crossed, Mind(past=(*past, Trace(3, dest, 'move', 'moved', expected='blocked'))),
+                        Thread(claimed, Skill(k, last_tick=3), fake))
+        with self.assertRaises(ValueError):
+            check_record(world, owner, walked, Effect(crossed, 'moved', 3, step))
+        # Suppress the signal *and* the attempted step. Even an idle record
+        # must report the signal. Otherwise a route check alone could suffice.
+        quiet = Thread(Archive(k, (*history, event), (), attempts), Skill(k, last_tick=3),
+                       record(3, 'idle', None, left, ()))
+        still = Person(a, Mind(past=(*past, Trace(3, at, 'wait', 'still', expected='still'))), quiet)
+        with self.assertRaises(ValueError):
+            check_record(scene, p, still, Effect(a, 'still', 3, wait))
+        signalled = replace(quiet, record=record(3, 'idle', Flinch(k, 3, dest, 0), left, ()))
+        check_record(scene, p, replace(still, thread=signalled), Effect(a, 'still', 3, wait))
         for reason in ('conditioned pause', 'unsafe or occupied destination', 'stopped'):
             with self.subTest(reason=reason), self.assertRaises(ValueError):
                 inspect(reason, None)
