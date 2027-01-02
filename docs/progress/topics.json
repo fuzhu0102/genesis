@@ -206,10 +206,14 @@
     "id": "C3",
     "title": "想起与采纳",
     "question": "想起一段灯声，就一定想再去听吗？",
-    "known": "V1 区分取回记忆和采纳目标，P2、P3 有局部核对。",
-    "open": "个体能否在自己的连续经历中形成并修订目标？",
+    "known": "V1 区分取回记忆和采纳目标，P2、P3 有局部核对。手写对照分别记录知道办法、决定采用和实际执行。只反对喝水时，原先准备的右移仍可交给身体判断。",
+    "open": "个体能否在自己的连续经历中形成并修订目标？停止查证时，如何区分暂时顾不上、原来的猜想都不成立和本人已不再在意？",
     "state": "checked",
     "sources": [
+      "research/choice.md",
+      "experiments/frame01/test_control.py",
+      "experiments/frame01/test_thread.py",
+      "experiments/frame01/README.md",
       "docs/final-v1/loop.md",
       "experiments/b01/p2.md",
       "experiments/b01/p3.md"
@@ -233,6 +237,7 @@
     "sources": [
       "research/cognition.md",
       "research/habits.md",
+      "research/choice.md",
       "experiments/frame01/test_curiosity.py",
       "experiments/frame01/test_thread.py",
       "experiments/frame01/test_agenda.py",

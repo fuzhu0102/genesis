@@ -129,13 +129,18 @@ class ThreadTests(unittest.TestCase):
         skill = Skill(k, last_tick=1)
         case = Puzzle(k, 0, 0, Choice('drink', pond), '~',
                       (('near', False), ('tired', True), ('hunger', True), ('thirst', False)))
-        def inspect(decision, saved, questions=(case,)):
-            idea = Thought(k, 1, None, (drink,), (), '', topic='water', decision=decision, held=saved)
+        def inspect(decision, saved, questions=(case,), candidate=(drink,)):
+            idea = Thought(k, 1, None, candidate, (), '', topic='water', decision=decision, held=saved)
             r = Record(v, urge, 'water', (), idea, draft, Motion(k, 1, wait, skill, 'idle'), 'still',
                        replace(q, puzzles=questions), draft)
             following = Thread(Archive(k, (first, event), (), old), skill, r, (saved,) if saved else ())
             check_record(scene, p, Person(b, mind, following), Effect(b, 'still', 1, wait))
         inspect(d, held)
+        for tail in (Choice('give', peer='C', reason='gave'), Choice('move', (0, 0), reason='moved'), drink):
+            candidate = (drink, tail)
+            saved = None if tail.peer else replace(held, frontier=(candidate,))
+            with self.subTest(tail=tail), self.assertRaises(ValueError):
+                inspect(replace(d, candidate=candidate), saved, candidate=candidate)
         for changed in ((), (replace(case, owner='A'),), (replace(case, guesses=(('thirst', True),)),)):
             with self.assertRaises(ValueError):
                 inspect(d, held, changed)
@@ -169,6 +174,84 @@ class ThreadTests(unittest.TestCase):
         for bad in (replace(picked, goal='water'), replace(picked, relief=0), replace(picked, outcome='blocked')):
             with self.assertRaises(ValueError):
                 inspect(d, bad)
+
+    def test_even_a_held_path_needs_locally_consistent_steps_and_a_matching_end(self):
+        from continuity import _check_decision
+        from agenda import Question
+        k, at, crossing, tree = 'N', (0, 0), (1, 0), (2, 0)
+        b = Body(k, at, 4, 1)
+        view = View(4, at, ((at, '.'), (crossing, 'T'), (tree, '*')), ())
+        cut, move = Choice('cut', crossing, reason='cut'), Choice('move', crossing, reason='moved')
+        pick, eat = Choice('pick', tree, reason='picked'), Choice('eat', reason='ate')
+        build = Choice('build', crossing, reason='built')
+        draft = Program(k, 4, 'idle', (), '')
+        def inspect(route, body=b, v=view, veto=(), goal='food'):
+            miss = Episode(3, route[0].verb, crossing, dict(v.tiles)[crossing], 'blocked', -1,
+                           route[0].reason, goal=goal)
+            held = Work(k, 4, goal, at, (route,), (), v.tiles, v.occupied, body.bag, veto)
+            decision = Decision('defer', goal, route, draft, precedent=3)
+            thought = Thought(k, 4, None, route, veto, '', topic=goal, decision=decision, held=held)
+            _check_decision(body, v, Archive(k, (miss,)), draft, Question(goal, (), ''), thought)
+        route = (cut, move, pick, eat)
+        inspect(route)
+        water = replace(view, tiles=((at, '.'), (crossing, '~'), (tree, '*')))
+        inspect((build, move, pick, eat), replace(b, bag=('wood',)), water)
+        for path, v, veto, goal in ((route, view, ('move',), 'food'), (route, view, (), 'water'),
+                                    (route[:-1], view, (), 'food'), ((move, pick, eat), view, (), 'food'),
+                                    ((cut, pick, eat), view, (), 'food'), ((cut, move, eat), view, (), 'food'),
+                                    ((build, move, pick, eat), water, (), 'food'),
+                                    (route, replace(view, occupied=(crossing,)), (), 'food')):
+            with self.subTest(route=path, goal=goal, veto=veto), self.assertRaises(ValueError):
+                inspect(path, b, v, veto, goal)
+
+    def test_exploration_may_cross_a_recent_point_but_not_finish_on_it(self):
+        from agenda import Question
+        from continuity import _check_decision
+        at, near, far = (0, 0), (1, 0), (2, 0)
+        body = Body('A', at, 0, 0)
+        view = View(2, at, ((at, '.'), (near, '.'), (far, '.')), ())
+        old = Program('A', 2, 'idle', (), '')
+        first, second = Choice('move', near, reason='moved'), Choice('move', far, reason='moved')
+        def inspect(path, recent, topic='explore'):
+            d = Decision('adopt', topic, path, old)
+            idea = Thought('A', 2, None, path, (), '', topic=topic, decision=d)
+            _check_decision(body, view, Archive('A'), old, Question(topic, (), ''), idea, recent)
+        inspect((first, second), (near, at))
+        inspect((first,), (at,))
+        for route, visited, topic in (((first, second), (at,), 'explore'), ((first,), (near, at), 'explore'),
+                                      ((first,), (), 'shelter'), ((first,), (), 'probe'),
+                                      ((replace(first, reason='ate'),), (), 'explore')):
+            with self.subTest(path=route, topic=topic), self.assertRaises(ValueError):
+                inspect(route, visited, topic)
+
+    def test_an_unexecuted_offer_still_needs_the_right_person_and_topic(self):
+        from continuity import _check_decision
+        from agenda import Question
+        k, at = 'A', (0, 0)
+        b = Body(k, at, 2, 1, ('fruit',))
+        v = View(1, at, ((at, '+'), ((1, 0), '.')), ('B',), ((1, 0),))
+        old = Program(k, 1, 'ongoing', (Choice('eat', reason='ate'),), 'food')
+        picked = Episode(0, 'pick', at, '*', 'picked', 1, 'picked', goal='food')
+        offer = Choice('offer', peer='B', reason='offered')
+        q = Question('social', (), '', exchange=Choice('offer', peer='B'))
+        def inspect(candidate, review=q, veto=()):
+            d = Decision('keep', review.goal, candidate, old, progress=0)
+            t = Thought(k, 1, None, candidate, veto, '', topic=review.goal, decision=d)
+            _check_decision(b, v, Archive(k, (picked,)), old, review, t)
+        inspect((offer,))
+        give = Choice('give', peer='B', reason='gave')
+        inspect((offer, give))  # an imagined future with the same person is still not a grant
+        inspect((offer, give), veto=('give',))
+        with self.assertRaises(ValueError):
+            _check_decision(b, v, Archive(k, (picked,)), old, q, Thought(k, 1, None, (), (), '', topic='social'))
+        with self.assertRaises(ValueError):
+            inspect((offer,), veto=('offer',))
+        for route, review in (((replace(offer, peer='C'),), q), ((give,), q),
+                              ((offer, replace(give, peer='C')), q), ((offer,), replace(q, exchange=None)),
+                              ((offer,), Question('explore', (), '')),
+                              ((replace(offer, peer='C'),), replace(q, exchange=Choice('offer', peer='C')))):
+            with self.subTest(route=route, exchange=review.exchange), self.assertRaises(ValueError):
+                inspect(route, review)
 
     def test_a_veto_needs_its_source_even_when_a_saved_tree_agrees(self):
         from continuity import _check_veto
@@ -233,6 +316,17 @@ class ThreadTests(unittest.TestCase):
         stopped = Episode(9, 'wait', at, '.', 'still', 0, 'still', context=context, interrupted=(1, 0))
         weak = Archive(k, quiet[1:]+(stopped,), (group,), (), (replace(cue, strength=1),))
         still = Mind(past=trace[1:]+(Trace(9, at, 'wait', 'still', expected='still'),))
+        # A real standing veto cannot make a fictitious social candidate into
+        # evidence that a completely unrelated habitual step was interrupted.
+        before = replace(p, mind=replace(p.mind, veto=('give',)))
+        plan = (Choice('give', peer='B', reason='gave'),)
+        draft = Program(k, 9, 'habit', (step,), '')
+        bogus = Thought(k, 9, None, plan, ('give',), '', topic='explore',
+                        decision=Decision('oppose', 'explore', plan, draft))
+        log = replace(record(9, good, step), thought=bogus, motion=brake, permission=hold, expected='still')
+        following = Person(b, replace(still, veto=('give',)), Thread(weak, Skill(k, last_tick=9), log))
+        with self.assertRaises(ValueError):
+            check_record(replace(scene, people=(before,)), before, following, Effect(b, 'still', 9, wait))
         for banned in ((), ('move',)):
             tree = Work(k, 9, 'explore', at, ((step,),), ((),), tiles, veto=banned)
             fake = Thought(k, 9, tree, (), ('move',), 'pending', topic='explore')
@@ -244,6 +338,67 @@ class ThreadTests(unittest.TestCase):
                     replace(good, practice=replace(cue, strength=3)), replace(good, owner='B')):
             with self.assertRaises(ValueError):
                 inspect(bad)
+
+    def test_only_the_body_stops_the_unopposed_step_and_practice_is_intact(self):
+        from agenda import Inquiry, Question, Resistance
+        from continuity import Record, Thread, check_record
+        from experience import Attempt, Gist, Practice, Routine
+        k, at, right, pond = 'A', (2, 0), (3, 0), (2, 1)
+        first = (1, 0)
+        wait, step, drink = Choice('wait'), Choice('move', right), Choice('drink', pond, reason='drank')
+        b = Body(k, at, 1, 10, thirst=4)
+        rows = ('.....', '##~##')
+        tiles = tuple(((x, 0), '.') for x in range(5)) + (((1, 1), '#'), (pond, '~'), ((3, 1), '#'))
+        v = View(4, at, tiles, ('B',), ((4, 0),))
+        far, near = (False, True, False, True), (True, True, False, True)
+        moves = (Episode(0, 'move', first, '.', 'moved', -1, 'moved', context=far, goal='explore',
+                         changes=(0, 0, -1, 0), stride=(1, 0)),
+                 Episode(1, 'move', at, '.', 'moved', -1, 'moved', context=near, goal='water',
+                         changes=(0, 0, -1, 0), stride=(1, 0)))
+        events = (*moves, Episode(2, 'drink', pond, '~', 'drank', 6, 'drank', context=near,
+                                  goal='water', changes=(0, 7, -1, 0)),
+                  Episode(3, 'wait', at, '.', 'still', -1, 'still', context=near, changes=(-1, 0, 0, 0)))
+        attempts = (Attempt(0, Choice('move', first, reason='moved'), (0, 11, 7, 6), ''),
+                    Attempt(1, Choice('move', at, reason='moved'), (0, 11, 8, 6), ''),
+                    Attempt(2, drink, (0, 11, 9, 6), ''), Attempt(3, drink, (0, 4, 10, 6), 'fatigue protection'))
+        cue = Practice('.', (1, 0), 2)
+        traces = (Trace(0, first, 'move', 'moved', expected='moved'), Trace(1, at, 'move', 'moved', expected='moved'),
+                  Trace(2, at, 'drink', 'drank', expected='drank'), Trace(3, at, 'wait', 'still', expected='still'))
+        m = Mind(past=traces, veto=('rest',))
+        idle = Program(k, 3, 'idle', (), '')
+        prior = Record(replace(v, tick=3, occupied=(right,)), Impulse(k, 3, 'water', drink, (), (), '', ''),
+                       'water', (), Thought(k, 3, None, (drink,), m.veto, '', topic='water',
+                       decision=Decision('adopt', 'water', (drink,), idle, precedent=2)),
+                       Program(k, 3, 'thought', (drink,), 'water'),
+                       Motion(k, 3, wait, Skill(k, last_tick=3), 'fatigue protection'), 'still',
+                       Question('water', (), ''), idle)
+        p = Person(b, m, Thread(Archive(k, events, (), attempts, (cue,)), Skill(k, last_tick=3), prior, (),
+                                Resistance(k, 3, drink, 'fatigue protection')))
+        scene = Scene(4, rows, (p, Person(Body('B', (4, 0), 1, 1, thirst=1), Mind())))
+        routine = Routine(k, 4, step, (0, 1))
+        draft = Program(k, 4, 'habit', (step,), '')
+        d = Decision('oppose', 'water', (drink,), draft, precedent=2)
+        thought = Thought(k, 4, None, (drink,), m.veto, '', topic='water', decision=d)
+        bare = Choice('drink', pond)
+        review = Question('water', (bare,), '', inquiry=Inquiry(bare, ('thirst', 'tired'), (2, 3)))
+        group = Gist('move', '.', '', (0,), (far,), (('explore', (0, 0, -1, 0)),))
+        skill = Skill(k, last_tick=4)
+        def inspect(corrected):
+            permit = Program(k, 4, 'decline', (), '', right) if corrected else draft
+            motion = Motion(k, 4, wait, skill, 'stopped' if corrected else 'fatigue protection')
+            urge = Impulse(k, 4, 'water', drink, (), (), '', '', routine=routine)
+            log = Record(v, urge, 'water', (), thought, permit, motion, 'still', review, draft)
+            event = Episode(4, 'wait', at, '.', 'still', 0, 'still', context=(True, True, True, True),
+                            interrupted=(1, 0) if corrected else None)
+            samples = attempts if corrected else (*attempts, Attempt(4, step, (1, 4, 10, 6), 'fatigue protection'))
+            memory = Archive(k, (*events[1:], event), (group,), samples, (replace(cue, strength=1) if corrected else cue,))
+            feedback = None if corrected else Resistance(k, 4, step, 'fatigue protection')
+            end = replace(m, past=(*traces[1:], Trace(4, at, 'wait', 'still', expected='still')))
+            check_record(scene, p, Person(b, end, Thread(memory, skill, log, (), feedback)), Effect(b, 'still', 4, wait))
+        with self.subTest('wrongly credited to correction'), self.assertRaises(ValueError):
+            inspect(True)
+        with self.subTest('actual physical restriction'):
+            inspect(False)
 
     def test_objection_needs_the_actual_contrast_not_just_matching_dates(self):
         from agenda import Inquiry, Question, Resistance

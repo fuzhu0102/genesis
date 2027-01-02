@@ -147,7 +147,9 @@ class Thought:
             raise ValueError('cannot remove abstention')
         if d and d.mode == 'oppose' and self.plan[0].verb not in self.veto and _key(self.plan[0]) not in denied:
             raise ValueError('unsupported objection')
-        override = d and d.mode in ('adopt', 'oppose')
+        # Opposing the candidate is not an instruction to abandon the old
+        # program. Apply actual objections to that program at their own cut.
+        override = d and d.mode == 'adopt'
         path = self.plan if override else draft.grant
         for i, c in enumerate(path):
             paused = i == 0 and d and d.mode == 'defer' and _key(c) == _key(self.plan[0])
@@ -165,7 +167,7 @@ class Thought:
         correction = None
         if draft.source == 'habit' and (not path or _key(path[0]) != _key(draft.grant[0])):
             correction = draft.grant[0].target
-        if not path and (denied or override or draft.grant):
+        if not path and (denied or override or draft.grant or d and d.mode == 'oppose'):
             return Program(self.owner, self.tick, 'decline', (), '', correction)
         if override:
             return Program(self.owner, self.tick, 'thought', path, question.goal, correction)

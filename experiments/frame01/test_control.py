@@ -25,6 +25,24 @@ def judged(t, draft, mode='adopt', progress=None, precedent=None):
 
 
 class Control(TestCase):
+    def test_opposing_a_drink_does_not_cancel_or_correct_a_step(self):
+        drink = Choice('drink', (2, 1), reason='drank')
+        question = replace(WATER, objections=(Choice('drink', drink.target),))
+        candidate = replace(OPEN, work=None, plan=(drink,))
+        for source, path, aim, allowed in (('habit', (STEP,), '', (STEP,)),
+                                           ('ongoing', (STEP, PICK), 'food', (STEP, PICK)),
+                                           ('ongoing', (STEP, drink), 'water', (STEP,))):
+            draft = control.Program('N', 5, source, path, aim)
+            with self.subTest(source=source, path=path):
+                result = judged(candidate, draft, 'oppose').amend(draft, question)
+                self.assertEqual(result, replace(draft, grant=allowed))
+        draft = control.Program('N', 5, 'habit', (STEP,), '')
+        both = replace(question, objections=(*question.objections, STEP))
+        self.assertEqual(judged(candidate, draft, 'oppose').amend(draft, both),
+                         control.Program('N', 5, 'decline', (), '', STEP.target))
+        idle = control.Program('N', 5, 'idle', (), '')
+        self.assertTrue(judged(candidate, idle, 'oppose').amend(idle, question).stop)
+
     def test_the_same_candidate_can_leave_a_previous_commitment_in_place(self):
         self.assertIn('decision', Thought.__dataclass_fields__)
         draft = control.Program('N', 5, 'ongoing', (PICK,), 'food')

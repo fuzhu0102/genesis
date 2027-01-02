@@ -222,14 +222,92 @@ def _check_puzzles(b, v, prior, events, review, idea, urge, busy, standing=()):
     check(idea.plan == (() if c.verb in idea.veto else (Choice(c.verb, c.target, reason=SUCCESS[c.verb]),)))
 
 
-def _check_decision(b, v, archive, draft, review, idea):
+def _check_exchange(b, v, review, idea):
+    """Check the candidate even when a previous commitment keeps the grant."""
+    from invariants import SUCCESS, check
+    c = review.exchange
+    check(c and c.verb in ('offer', 'give', 'take') and c == Choice(c.verb, peer=c.peer))
+    check(c.peer in v.near and c.peer != b.key and c.verb not in idea.veto)
+    check(('fruit' in b.bag) == (c.verb != 'take') and not idea.work)
+    if idea.rejected:
+        check(idea.rejected == (c,) and not idea.plan)
+        return
+    first = Choice(c.verb, peer=c.peer, reason=SUCCESS[c.verb])
+    # Only an offer may describe a hypothetical later handover. It grants
+    # no permission and a veto on giving now does not prohibit imagining it.
+    check(idea.plan == (first,) or c.verb == 'offer' and
+          idea.plan == (first, Choice('give', peer=c.peer, reason='gave')))
+
+
+def _check_route(b, v, review, idea, visited):
+    """Check only the supplied path under its stated success assumptions.
+
+    No expansion, ranking, motor check or settlement. The old grant may no
+    longer be feasible; it is not a newly discovered solution.
+    """
+    from frame import distance
+    from invariants import SUCCESS, check
+    from planning import DEPTH
+    goal, route = review.goal, idea.plan
+    check(0 < len(route) <= DEPTH and not idea.work)
+    tiles, at = dict(v.tiles), b.at
+    fruit, wood = 'fruit' in b.bag, 'wood' in b.bag
+    trail = set()
+    if goal == 'probe':
+        q = review.probe
+        check(q and len(route) == 1 and (q.action.target, q.tile) in v.tiles
+              and q.action == Choice(route[0].verb, route[0].target))
+    else:
+        check(not review.probe and goal in ('shelter', 'explore', 'food', 'water', 'rest'))
+        if goal == 'shelter':
+            check(tiles.get(at) == '!')
+    for index, c in enumerate(route):
+        verb, point = c.verb, c.target
+        check(verb in SUCCESS and verb not in idea.veto and c == Choice(verb, point, reason=SUCCESS[verb]))
+        if verb in ('eat', 'rest'):
+            check(point is None and ((verb == 'eat' and goal == 'food' and fruit) or
+                                     (verb == 'rest' and goal == 'rest')))
+            done = True
+        else:
+            check(type(point) is tuple and len(point) == 2 and all(type(n) is int for n in point)
+                  and point in tiles and distance(at, point) <= 1)
+            tile = tiles[point]
+            done = goal == 'probe'
+            if verb == 'move':
+                check(point != at and point not in trail and point not in v.occupied and tile in ('.', '*', '=', '+'))
+                trail.add(at)
+                at = point
+                done = done or goal == 'shelter' or (goal == 'explore' and at != b.at and at not in visited)
+            elif verb == 'pick':
+                check(goal in ('food', 'probe') and tile == '*' and not fruit)
+                fruit = True
+            elif verb == 'drink':
+                check(goal in ('water', 'probe') and tile == '~')
+                done = True
+            else:
+                check((verb == 'cut' and tile == 'T' and not wood) or
+                      (verb == 'build' and tile == '~' and wood and point not in v.occupied))
+                wood = verb == 'cut'
+                tiles[point] = '.'
+                trail.clear()
+        check(done == (index == len(route) - 1))
+
+
+def _check_decision(b, v, archive, draft, review, idea, visited=()):
     """Check the witnesses of a reported judgement. Never issue an alternative."""
     from invariants import check
+    check(idea.topic == review.goal)
+    if review.goal == 'social':
+        _check_exchange(b, v, review, idea)
+    else:
+        check(not review.exchange and not idea.rejected)
     d = idea.decision
     if not idea.plan:
         check(d is None and idea.held is None)
         return
     check(d and (d.topic, d.candidate, d.alternative) == (review.goal, idea.plan, draft))
+    if review.goal != 'social':
+        _check_route(b, v, review, idea, visited)
     first = idea.plan[0]
     blocked = {(c.verb, c.target, c.peer) for c in review.objections + idea.rejected}
     key = first.verb, first.target, first.peer
@@ -256,8 +334,7 @@ def _check_decision(b, v, archive, draft, review, idea):
             unexpected_loss = bool(ref and ref.tick == v.tick - 1 and ref.outcome == 'blocked'
                                    and ref.expected and ref.expected != 'blocked' and ref.relief < 0)
             check((d.mode == 'defer') == unexpected_loss)
-    social = any(c.peer or c.verb in ('offer', 'take', 'give') for c in idea.plan)
-    if d.mode in ('keep', 'defer') and not social:
+    if d.mode in ('keep', 'defer') and review.goal != 'social':
         check(idea.held == Work(b.key, v.tick, review.goal, b.at, (idea.plan,), (),
                                 tuple(sorted(v.tiles)), v.occupied, b.bag, idea.veto))
     else:
@@ -361,9 +438,9 @@ def check_record(scene, p, following, effect):
         check(draft == Program(b.key, tick, 'idle', (), ''))
     # A truncated instruction needs a reason at the exact cut, not just a
     # plausible-looking 'decline' or an objection to a different action.
-    _check_decision(b, v, old.archive, draft, r.review, idea)
+    _check_decision(b, v, old.archive, draft, r.review, idea, tuple(t.at for t in p.mind.past[-4:]))
     mode = idea.decision.mode if idea.decision else None
-    override = mode in ('adopt', 'oppose')
+    override = mode == 'adopt'
     intended = idea.plan if override else draft.grant
     if mode == 'defer' and intended:
         first, queued = idea.plan[0], intended[0]

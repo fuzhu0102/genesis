@@ -12,6 +12,11 @@ BASE = 'https://github.com/fuzhu0102/genesis/blob/' + 'a' * 40 + '/'
 
 
 class CognitionBoard(unittest.TestCase):
+    def test_opposition_is_local_and_the_unselected_plan_remains_auditable(self):
+        html = dashboard.render(self.board, ROOT, BASE)
+        for term in ('反对喝水', '原先准备的右移', '未采用的方案', '研究依据', 'research/choice.md'):
+            self.assertTrue(term in html, term)
+
     def test_a_personal_question_is_not_an_external_task_or_an_order(self):
         html = dashboard.render(self.board, ROOT, BASE)
         for phrase in ('个人关切', '不同预测', '放下', '不能证明因果', 'test_curiosity.py', '待复核'):

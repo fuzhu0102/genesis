@@ -107,6 +107,8 @@ def render(board, root, base):
     movement = comparisons(board['movement'], ['原路线', '练习唤起', '主动改向', '条件停步'])
     if not (root / 'research/habits.md').is_file():
         raise ValueError('缺少习惯研究依据')
+    if not (root / 'research/choice.md').is_file():
+        raise ValueError('缺少采纳与个人关切研究依据')
     sketch = river_sketch()
     return f'''<div class="head"><h2>世界骨架</h2><b>{escape(board['milestone'])}</b></div>
       <h3 class="chain">{escape(board['chain'])}</h3>
@@ -114,7 +116,8 @@ def render(board, root, base):
       <details class="tradeoffs" open><summary>同样往前走，哪一步是刚决定的？看手写对照</summary>
       <ul>{movement}</ul><p><a href="{escape(base+'research/habits.md')}">习惯与主动控制的研究分歧</a> ·
       <a href="{escape(base+'research/cognition.md')}">从空历史推演，未联试</a></p></details>
-      <details class="tradeoffs"><summary>同样没动，怎么区分原因？看手写对照</summary><ul>{still}</ul></details>
+      <details class="tradeoffs"><summary>同样没动，怎么区分原因？看手写对照</summary><ul>{still}</ul>
+      <p><a href="{escape(base+'research/choice.md')}">研究依据：会用的办法，为什么这次没用？</a></p></details>
       {cognition}
       <div class="river-case"><iframe sandbox title="静态样景：同一片河岸，三种视野" srcdoc="{escape(sketch)}"></iframe>
       <div><h3>一颗果子，三个视角</h3><p>点 A、B、C 切换视野。白天能看两格。A 很饿，B 很累，两人都能看见果子，但看不见对方的饥饿或疲劳。C 在河对岸，看不见他们，也有自己的时间。</p>

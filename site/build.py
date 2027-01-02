@@ -20,10 +20,12 @@ STATES = {"checked": "部分验证", "design": "已有设计", "open": "尚待�
 SOURCES = {
     "experiments/frame01/README.md": "世界骨架与独立检查",
     "experiments/frame01/test_agenda.py": "同一身体拦截，不同的选择",
+    "experiments/frame01/test_control.py": "本人反对的是哪一步？",
     "experiments/frame01/test_curiosity.py": "同一片水面，各自想查什么？",
     "experiments/frame01/test_thread.py": "从手写整帧核对每个人的依据",
     "research/cognition.md": "直觉与思考的分歧：纸面推演",
     "research/habits.md": "走惯的路，为什么还能改道？",
+    "research/choice.md": "会用的办法，为什么这次没用？",
     "README.md": "项目首页",
     "docs/final-v1/body.md": "身体与世界",
     "docs/final-v1/loop.md": "认知循环",
