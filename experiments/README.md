@@ -30,6 +30,7 @@
 查 P1 的数据契约时，另见[数值及记录约束](b01/p1_base.py)和[字段白名单](b01/p1_shapes.py)。
 
 ## 独立研究候选
+[手停下时会带起什么](first_direction/README.md) · [依据和手算](../research/first_direction.md)。保持全部二阶矩相同，检查相反激发、抵消和无法维持的方向。只读匿名配对表。
 
 [没有任务时怎样提出新问题](goal_formation/README.md) · [设计和交接](../docs/goal_formation.md)。亲历组合、解释分歧、记忆联系、同景提及、付出重估和社会线索分别检查。没有接入个人过程或世界。
 
