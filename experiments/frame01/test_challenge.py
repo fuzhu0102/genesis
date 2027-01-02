@@ -115,6 +115,45 @@ class LastGuess(unittest.TestCase):
             with self.subTest(q=q, old=old), self.assertRaises(ValueError):
                 IDEA.weigh(BODY, VIEW, Archive(K, (old, REST)), EMPTY, q)
 
+    def test_same_cost_but_only_one_guess_disagrees_with_personal_forecast(self):
+        # Keep the felt cost and the most recent ordinary receipt fixed. Change
+        # the surviving hypothesis, not the success label of the planned step.
+        tired = replace(BODY, tired=1)
+        for result, axis, sign, contrary, mode in (
+                ('drank', 'hunger', True, 'blocked', 'pass'),
+                ('drank', 'thirst', True, 'drank', 'adopt'),
+                ('blocked', 'hunger', False, 'drank', 'pass'),
+                ('blocked', 'near', False, 'blocked', 'adopt')):
+            with self.subTest(result=result, axis=axis):
+                if result == 'drank':
+                    body, history = tired, Archive(K, (USE, WAIT))
+                else:
+                    miss = replace(USE, outcome='blocked', relief=-1, changes=(0, 0, -1, 0))
+                    wait = replace(WAIT, context=(True, True, True, True))
+                    body, history = replace(tired, thirst=1), Archive(K, (miss, wait))
+                puzzle = replace(ONE, guesses=((axis, sign),))
+                ask = Question('probe', (), '', puzzles=(puzzle,), probe=puzzle, refutes=contrary)
+                actual = IDEA.weigh(body, VIEW, history, EMPTY, ask)
+                self.assertEqual(actual.decision, Decision(mode, 'probe', ROUTE, EMPTY,
+                                                           precedent=6, refutes=contrary))
+                self.assertIsNone(actual.pending)
+
+    def test_audit_and_permission_distinguish_agreement_from_conflict(self):
+        tired = replace(BODY, tired=1)
+        conflict = replace(ONE, guesses=(('thirst', True),))
+        other = Question('probe', (), '', puzzles=(conflict,), probe=conflict, refutes='drank')
+        for ask, mode, wrong, grant in ((ASK, 'pass', 'adopt', EMPTY),
+                                        (other, 'adopt', 'pass', Program(K, 8, 'thought', ROUTE, 'probe'))):
+            with self.subTest(contrary=ask.refutes):
+                # No output from weigh, amend or the audit is input to another stage.
+                d = Decision(mode, 'probe', ROUTE, EMPTY, precedent=6, refutes=ask.refutes)
+                history = Archive(K, (USE, WAIT))
+                _check_decision(tired, VIEW, history, EMPTY, ask, replace(IDEA, decision=d))
+                with self.assertRaises(ValueError):
+                    _check_decision(tired, VIEW, history, EMPTY, ask,
+                                    replace(IDEA, decision=replace(d, mode=wrong)))
+                self.assertEqual(replace(IDEA, decision=d).amend(EMPTY, ask), grant)
+
     def test_the_grant_cannot_silently_change_what_would_refute_the_guess(self):
         self.assertIn('refutes', Decision.__dataclass_fields__)
         d = Decision('adopt', 'probe', ROUTE, EMPTY, precedent=6, refutes='blocked')

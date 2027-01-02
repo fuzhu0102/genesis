@@ -128,9 +128,14 @@ class Thought:
             burden = prior and (prior.changes[3] < 0 or any(
                 need and change < 0 for need, change in zip((body.hunger, body.thirst, body.tired),
                                                            prior.changes[:3])))
-            # A challenge guarantees no elimination. Even a successful use
-            # can have cost enough to make a repeat unattractive right now.
-            weak = challenge or (prior and prior.outcome == 'blocked' and yes < len(q.guesses) - yes)
+            if challenge:
+                # Repeating the last outcome would disprove the guess only
+                # when the personal precedent and the guess disagree now.
+                if not prior:
+                    raise ValueError('missing personal precedent')
+                weak = prior.outcome != challenge
+            else:
+                weak = prior and prior.outcome == 'blocked' and yes < len(q.guesses) - yes
             mode = 'pass' if burden and weak else 'adopt'
             return replace(self, decision=Decision(mode, self.topic, self.plan, draft,
                                                    precedent=prior.tick if prior else None, refutes=challenge))

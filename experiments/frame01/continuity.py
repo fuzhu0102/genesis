@@ -569,13 +569,17 @@ def _check_decision(b, v, archive, draft, review, idea, visited=()):
         misses = sum(bool(readings[name]) != sign for name, sign in q.guesses)
         if len(q.guesses) == 1:
             check(ref and d.refutes and d.refutes == _refuting_receipt(b, v, archive.episodes, q))
+            # Reconstruct agreement from the current reading and actual receipt,
+            # not from the action label or the forecast made before that receipt.
+            weak = (misses == 1) == (ref.outcome == 'blocked')
         else:
             check(not d.refutes and 0 < misses < len(q.guesses))
+            weak = ref and ref.outcome == 'blocked' and 2 * misses > len(q.guesses)
         costly = False
-        if ref and (d.refutes or ref.outcome == 'blocked'):
+        if ref:
             h, w, t, hp = ref.changes
             costly = hp < 0 or (h < 0 and b.hunger > 0) or (w < 0 and b.thirst > 0) or (t < 0 and b.tired > 0)
-        check(d.mode == ('pass' if costly and (d.refutes or 2 * misses > len(q.guesses)) else 'adopt'))
+        check(d.mode == ('pass' if costly and weak else 'adopt'))
         return
     matches = [e for e in archive.episodes if (e.verb, e.at, e.peer) == (first.verb, target, first.peer)
                and e.goal == review.goal and (e.at, e.tile) in v.tiles]

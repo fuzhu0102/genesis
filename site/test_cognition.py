@@ -107,6 +107,14 @@ class CognitionBoard(unittest.TestCase):
             self.assertTrue(phrase in self.board['cognition'][0]['known'] and phrase in html, phrase)
         self.assertIn(BASE + 'experiments/frame01/test_challenge.py', html)
 
+    def test_counterexample_is_not_just_a_label_on_a_retry(self):
+        story = self.board['cognition'][0]['known']
+        html = dashboard.render(self.board, ROOT, BASE)
+        for term in ('同样累', '猜想和亲历', '采纳', '这次不试'):
+            self.assertTrue(term in story and term in html, term)
+        for term in ('纸面推演', '未联试'):
+            self.assertTrue(term in self.board['intervention'] and term in html, term)
+
     def test_movement_and_thought_are_not_the_same_account(self):
         html = dashboard.render(self.board, ROOT, BASE)
         for term in ('习惯', '主动改向', '条件反射', '不替本人选目标', '静态接线'):
