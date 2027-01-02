@@ -1,4 +1,4 @@
-"""One immutable cognitive boundary per person. No step or recovery API."""
+"""D12 test double only: legacy checks prescribe decisions. No step or recovery API."""
 from dataclasses import dataclass
 from control import Program
 from experience import Archive, Impulse

@@ -1,4 +1,4 @@
-"""本人共用的动作程序。没有全局目标、冲动分数或运动系统的提议入口。"""
+"""D12 测试替身：旧动作程序，含习惯直接获得许可的分支。"""
 from dataclasses import dataclass
 from frame import Choice, Point, distance
 

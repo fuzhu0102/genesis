@@ -12,10 +12,44 @@ BASE = 'https://github.com/fuzhu0102/genesis/blob/' + 'a' * 40 + '/'
 
 
 class CognitionBoard(unittest.TestCase):
+    def test_retired_controller_is_not_a_live_cognitive_path(self):
+        html, b = dashboard.render(self.board, ROOT, BASE), self.board
+        self.assertIn('旧控制链已隔离', b['milestone'])
+        self.assertNotIn('认知部件已接线', html)
+        cards = {c['name']: c for c in b['cognition']}
+        for name in ('思考脑', '潜意识脑', '认知协同', '记忆与成长'):
+            self.assertEqual(cards[name]['state'], '测试替身')
+        decision = next(s for s in b['systems'] if s['id'] == 'C')
+        self.assertIn('docs/authority.md', decision['evidence'])
+        self.assertEqual(decision['state'], '待建')
+        for term in ('默认采纳', '校验', '发令前', '#41', '#42', '不合格'):
+            self.assertIn(term, b['now'] + b['intervention'])
+            self.assertTrue(term in html, term)
+        self.assertTrue(BASE + 'docs/authority.md' in html)
+        self.assertLess(html.index('旧控制链已隔离'), html.index('同样往前走'))
+        self.assertIn('旧控制器对照', html)
+        self.assertNotIn('同样往前走，哪一步是刚决定的？看手写对照', html)
+        self.assertFalse(b['executed'])
+
+    def test_retired_evidence_keeps_the_limits_of_each_example(self):
+        cards = {c['name']: c for c in self.board['cognition']}
+        with self.subTest(case='condensed practice only'):
+            self.assertIn('只凭概括时，最强', cards['潜意识脑']['known'])
+        with self.subTest(case='reading types, not all dates'):
+            claim = cards['主体接续']['known']
+            self.assertIn('亲历情境里的布尔值不能换成数字', claim)
+            self.assertNotIn('布尔值不能冒充日期', claim)
+        with self.subTest(case='historical call order, not the retired entry'):
+            self.assertIn('experiments/frame01/test_boundary.py', cards['认知协同']['evidence'])
+
     def test_a_missed_chance_is_not_a_lost_question(self):
         html = dashboard.render(self.board, ROOT, BASE)
-        for term in ('这次不试', '疑问还在', '不再在意', '漏报条件停步', '未联试'):
-            self.assertIn(term, self.board['intervention'] + self.board['cognition'][0]['known'])
+        for term, section in (('这次不试', self.board['cognition'][0]['known']),
+                              ('疑问还在', self.board['cognition'][0]['known']),
+                              ('不再在意', self.board['conflicts']),
+                              ('漏报条件停步', self.board['thinking']),
+                              ('未联试', self.board['intervention'])):
+            self.assertIn(term, section)
             self.assertTrue(term in html, term)
 
     def test_opposition_is_local_and_the_unselected_plan_remains_auditable(self):
@@ -27,7 +61,8 @@ class CognitionBoard(unittest.TestCase):
         html = dashboard.render(self.board, ROOT, BASE)
         for phrase in ('个人关切', '不同预测', '放下', '不能证明因果', 'test_curiosity.py', '待复核'):
             self.assertTrue(phrase in html, phrase)
-        self.assertNotIn('个人关切还不能从经历中形成并持续修订', html)
+        self.assertIn('个人关切', self.board['intervention'])
+        self.assertIn('待复核', self.board['conflicts'])
 
     def test_procedural_evidence_is_not_a_reconstructed_journey(self):
         html = dashboard.render(self.board, ROOT, BASE)
@@ -35,7 +70,7 @@ class CognitionBoard(unittest.TestCase):
                        '未续授权', '受阻依据', '否决来源'):
             self.assertTrue(phrase in html, phrase)
         self.assertNotIn('忘了哪天走过', html)
-        self.assertNotIn('没有跨越近事遗忘的保存机制', html)
+        self.assertIn('旧规则', self.board['cognition'][1]['known'])
 
     def test_open_capability_gaps_cannot_be_hidden_by_static_checks(self):
         html = dashboard.render(self.board, ROOT, BASE)
@@ -78,7 +113,7 @@ class CognitionBoard(unittest.TestCase):
         for phrase in ('本人暂缓', '重新确认', '未作新决定', '重查', 'test_adoption.py'):
             self.assertTrue(phrase in html, phrase)
         self.assertNotIn('找到方案后直接改写动作', html)
-        self.assertNotIn('还缺少是否采纳', html)
+        self.assertIn('默认采纳', self.board['now'])
         self.assertIn('谁向谁表过态', html)
         self.assertIn('背包里还有果子', html)
         for row in self.board['still']:
@@ -108,7 +143,7 @@ class CognitionBoard(unittest.TestCase):
         self.assertIn(BASE + 'experiments/frame01/test_challenge.py', html)
 
     def test_an_unseen_path_changes_a_guess_prediction_not_the_stored_guess(self):
-        text = self.board['intervention']
+        text = self.board['thinking']
         html = dashboard.render(self.board, ROOT, BASE)
         for term in ('岔路', '同一个猜想', '看见邻居', '纸面推演', '未联试'):
             self.assertTrue(term in text and term in html, term)
@@ -126,8 +161,8 @@ class CognitionBoard(unittest.TestCase):
         html = dashboard.render(self.board, ROOT, BASE)
         for term in ('同样累', '猜想和亲历', '采纳', '这次不试'):
             self.assertTrue(term in story and term in html, term)
-        for term in ('纸面推演', '未联试'):
-            self.assertTrue(term in self.board['intervention'] and term in html, term)
+        for term in ('历史证据', '纸面推演', '未联试'):
+            self.assertTrue(term in self.board['thinking'] and term in html, term)
 
     def test_movement_and_thought_are_not_the_same_account(self):
         html = dashboard.render(self.board, ROOT, BASE)

@@ -235,9 +235,16 @@ class Boundary(unittest.TestCase):
 
 
 class StaticIntegration(unittest.TestCase):
+    def test_retired_entry_has_no_hidden_behavior_even_beyond_the_lock(self):
+        # Removing a guard must never reactivate the legacy controller.
+        expected = ast.parse("def trial(initial, limit, stop):\n    raise PermissionError('Frame 01 retired')")
+        actual = ast.parse((HERE / 'wiring.py').read_text(encoding='utf-8'))
+        self.assertEqual(ast.dump(expected), ast.dump(actual))
+
     def test_guard_and_data_flow(self):
-        path = HERE / 'wiring.py'
-        self.assertTrue(path.is_file(), 'missing static wiring')
+        # A non-importable negative control. These old edges are not admission evidence.
+        path = HERE / 'controller.py.txt'
+        self.assertTrue(path.is_file(), 'missing archived counterexample')
         tree = ast.parse(path.read_text(encoding='utf-8'))
         self.assertTrue(all(isinstance(n, (ast.ImportFrom, ast.FunctionDef)) for n in tree.body))
         functions = [n for n in tree.body if isinstance(n, ast.FunctionDef)]
