@@ -12,6 +12,8 @@
 
 **[项目进展与研究地图 ↗](https://fuzhu0102.github.io/genesis/)** · [研究时间线](https://fuzhu0102.github.io/genesis/#timeline) · [Agent 状态 JSON](https://fuzhu0102.github.io/genesis/status.json) · [实验记录](experiments/final-v1/index.md) · [预览与维护](site/README.md)
 
+**[Frame 02 · 个人观察、记事和事前预测](experiments/frame02/README.md)** · 同样两次摘到、两次落空，只换当时看见了谁，预期会变吗？[独立对照](research/forecast.md)能分出差异。还没有证据说明本人会用这些预期决定要不要伸手。
+
 **[B02 实验设计稿与开发数据](experiments/b02/README.md)** · 如果乙最后仍然同意交货，怎样发现有人提前删掉了他拒绝的机会？
 
 ## 参与
