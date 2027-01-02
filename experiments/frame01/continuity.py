@@ -81,6 +81,8 @@ def prior_for(p: Person, tick: int) -> Thread:
     # Equality alone accepts 1 in place of True. A dated observation would
     # then cease to qualify as evidence on the next review. () means unknown.
     for e in t.archive.episodes:
+        if type(e.tick) is not int:
+            raise ValueError('invalid personal history date')
         if (type(e.context) is not tuple or e.context and
                 (len(e.context) != 4 or any(type(flag) is not bool for flag in e.context))):
             raise ValueError('invalid personal history context')
@@ -229,18 +231,19 @@ def _revised(e, events):
     return value
 
 
-def _check_recall(b, m, v, old, notes):
-    """Check positive source claims, not completeness, action scores or a new choice."""
+def _check_recall(b, m, v, old, notes, *, required_lessons=None):
+    """Check source claims; only a direct water comparison requires complete cues."""
     from collections import Counter
     from fractions import Fraction
     from invariants import check
     check(type(notes) is tuple and all(type(s) is str for s in notes))
-    if not notes:
+    if not notes and required_lessons is None:
         return
     def label(e):
         return f'{e.verb}:{e.outcome}@{e.at[0]},{e.at[1]}'
     events, tiles = old.archive.episodes, dict(v.tiles)
     allowed = Counter()
+    eligible = set()
     focus = old.record.thought.pending if old.record else None
     if focus:
         allowed[f'未决#{focus.tick} {focus.goal} 同类线索优先'] += 1
@@ -273,6 +276,7 @@ def _check_recall(b, m, v, old, notes):
         for e, value in exact:
             if axis is not None and (not e.context or e.context[axis] != now[axis]):
                 continue
+            eligible.add(e.tick)
             basis = '亲历' if e.at == at else '类比'
             allowed[f'{cue} ← {basis}#{e.tick} {label(e)} 预期{e.expected or "未知"} 值{e.value:+d}'] += 1
             if value != e.value:
@@ -282,8 +286,58 @@ def _check_recall(b, m, v, old, notes):
             allowed[f'{cue} ← 概括 同类{len(values)}次 合计{sum(values):+d}'] += 1
     for e in events:
         if not e.peer and (e.verb, e.tile, '') not in seen and (e.at, e.tile) in v.tiles:
+            eligible.add(e.tick)
             allowed[f'旧址#{e.tick} {label(e)} 地形{e.tile}'] += 1
     check(Counter(notes) <= allowed)
+    if required_lessons is not None:
+        check(required_lessons == tuple(label(e) for e in reversed(events) if e.tick in eligible))
+
+
+def _check_comparison(b, mind, old, record):
+    """Audit adjacent alternatives, not a second search or a claim about the outcome."""
+    from association import RANKS
+    from frame import distance
+    from invariants import check
+    from planning import Influence
+    v, idea, urge = record.view, record.thought, record.impulse
+    source = idea.decision.influence if idea.decision else None
+    fresh = (idea.topic == 'water' and b.thirst and 'drink' not in idea.veto
+             and not any(t.goal == 'water' for t in old.tasks))
+    sites = sorted(p for p, tile in v.tiles if tile == '~' and distance(b.at, p) <= 1) if fresh else []
+    if len(sites) < 2:
+        check(idea.bypassed is None and source is None)
+        _check_recall(b, mind, v, old, urge.recall)
+        return
+
+    # All direct drinks were siblings. A de-duplicated cue can add at most
+    # one step, so even a penalised drink beats a move with work left.
+    check(type(urge.lessons) is tuple)
+    _check_recall(b, mind, v, old, urge.recall, required_lessons=urge.lessons)
+    newest = tuple(dict.fromkeys(urge.lessons))
+    # Even with no drink left after filtering, the frozen vocabulary still
+    # selects a theme. Reserve the newest failure, then fill in recency order.
+    theme = next((s for verb in RANKS['water'] for s in newest if s.startswith(verb + ':')), None)
+    failure = next((s for s in newest if ':blocked@' in s), None)
+    prefix = tuple(s for s in (theme, failure) if s is not None)
+    check(record.cues == tuple(dict.fromkeys(prefix + newest))[:3])
+    penalised = {p for p in sites if f'drink:blocked@{p[0]},{p[1]}' in record.cues
+                 and f'drink:drank@{p[0]},{p[1]}' not in record.cues}
+    check(len(idea.plan) == 1 and idea.plan[0].verb == 'drink' and idea.plan[0].target in sites)
+    winner = idea.plan[0].target
+    if winner == sites[0]:
+        check(winner not in penalised or len(penalised) == len(sites))
+        check(idea.bypassed is None and source is None)
+        return
+    check(grid_point(idea.bypassed) and idea.bypassed == sites[0] and winner not in penalised
+          and all(p in penalised for p in sites if p < winner))
+    matches = [e for e in old.archive.episodes if e.verb == 'drink' and e.at == sites[0] and e.outcome == 'blocked']
+    check(matches and all(e.tile == '~' and not e.peer and e.goal in ('probe', 'water')
+                          and type(e.tick) is int and 0 <= e.tick < v.tick for e in matches))
+    if len(matches) == 1:
+        check(type(source) is Influence and type(source.tick) is int
+              and (source.tick, source.purpose) == (matches[0].tick, matches[0].goal))
+    else:
+        check(source is None)
 
 
 def _check_inhibition(b, v, archive, reported):
@@ -683,6 +737,8 @@ def check_record(scene, p, following, effect):
     v, urge, idea, permit, act = r.view, r.impulse, r.thought, r.permission, r.motion
     radius = 2 if tick % 12 < 8 else 1
     neighbors = [q.body for q in scene.people if q.body.key != b.key and distance(q.body.at, b.at) <= radius]
+    # Numeric aliases compare equal but spell different addresses in recall cues.
+    check(grid_point(v.at) and all(grid_point(p) for p in v.occupied) and all(grid_point(p) for p, _ in v.tiles))
     check(v.at == b.at and v.near == tuple(sorted(x.key for x in neighbors if x.health)))
     check(v.occupied == tuple(sorted(x.at for x in neighbors)))
     check(v.tiles == tuple(((x, y), tile) for y, row in enumerate(scene.rows)
@@ -692,8 +748,8 @@ def check_record(scene, p, following, effect):
     # question, reorder the observed outcomes, or count one episode twice.
     evidence = (f'{e.verb}:{e.outcome}@{e.at[0]},{e.at[1]}' for e in reversed(old.archive.episodes))
     check(all(lesson in evidence for lesson in urge.lessons))
-    _check_recall(b, p.mind, v, old, urge.recall)
     _check_veto(p.mind, idea)
+    _check_comparison(b, p.mind, old, r)
     if idea.work:
         check(idea.work.origin == b.at and idea.work.tiles == tuple(sorted(v.tiles))
               and idea.work.occupied == v.occupied and idea.work.bag == b.bag and idea.work.frontier)

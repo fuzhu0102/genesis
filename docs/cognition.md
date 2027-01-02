@@ -22,6 +22,12 @@
 
 [个人权衡](../experiments/frame01/test_adoption.py)、[许可](../experiments/frame01/test_control.py)、[重新检查路径](../experiments/frame01/test_planning.py)和[历史核对](../experiments/frame01/test_thread.py)各用自己的手写输入。按上拍净收益、最近一个匹配先例和一拍的暂缓窗口比较，是工程假设，我定，无出处。第一步不划算的远期方案可能被低估；即便选择保留原意图，身体也不保证能执行。见[空历史纸面例](../research/cognition.md#找到办法以后怎样改变主意)。
 
+### 哪一次落空改变了候选顺序？
+
+本人正口渴，重新想解渴办法，两处水源都可以直接喝。[规划](../experiments/frame01/planning.py)留下因受阻线索而失去首位的地点 `Thought.bypassed`，`plan` 仍只写真正胜出的候选。`Decision.influence` 指向原址唯一能对应的落空日期和目的，几次落空无法区分就留空。它与胜出地点的同目的先例 `precedent` 不是同一件事。[只读观察](../experiments/frame01/boundary.py)分别展示原址、候选、个人判断、许可和实发动作。记录没有这个地点时不靠最后的动作补猜。
+
+在这类直接比较中，[记录核对](../experiments/frame01/continuity.py)还要从近事和概括核对情境筛选，检查短句去重、保留失败线索和截取之后，原来的首项是否确实落后。只查上一次比较能留下的证据，不重跑规划。未决搜索、接续旧方案或要先走到水边，都不作这项归因。见[双泉对照](../experiments/frame01/test_springs.py)与[个人关切的未决问题](concern.md)。
+
 ### 反对的是哪一步？
 
 只有采纳新方案才会用它替换原动作。反对喝水时，如果本人已准备右移，仍保留右移；如果原路线是先走再喝，就只截掉从喝水开始的部分。要把右移记成主动纠正，需要本人反对这一步、否决移动，或确实作了别的决定，换掉这一步。身体太累没走成，留下的是尝试和拦截，不扣练习。见[两个人的纸面反例](../research/cognition.md#反对喝水为什么连脚步都停了)。
