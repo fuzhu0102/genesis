@@ -89,6 +89,22 @@ class SiteTests(unittest.TestCase):
             self.assertTrue(any(t["id"].startswith(area) and t["id"] in ids
                                 for t in self.topics))
 
+    def test_current_architecture_is_visible_beside_the_historical_design(self):
+        path = 'docs/architecture.md'
+        url = f'{build.REPO}/blob/main/{path}'
+        page = self.page_facts()
+        for tag, section in (('section', 'frame'), ('section', 'join'),
+                             ('details', 'timeline'), ('details', 'agents')):
+            with self.subTest(entry=section):
+                self.assertTrue(any('架构总纲' in text and PageFacts.within(parents, tag, id=section)
+                                    and PageFacts.within(parents, 'a', href=url)
+                                    for parents, text in page.text))
+        for name in ('README.md', 'AGENTS.md', 'CONTRIBUTING.md'):
+            with self.subTest(entry=name):
+                self.assertIn(f']({path})', build.read(build.ROOT / name))
+        self.assertIn('](docs/final-v1/index.md)', self.readme)
+        self.assertTrue((build.ROOT / path).is_file())
+
     def test_pitfalls_guide_is_shared_by_contributors_and_agents(self):
         path = "docs/pitfalls.md"
         url = f"{build.REPO}/blob/main/{path}"
