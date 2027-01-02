@@ -133,6 +133,25 @@ class CognitionBoard(unittest.TestCase):
         self.assertIn('静态样景', html)
         self.assertIn('反馈这项', html)
 
+    def test_independent_checks_name_the_component_in_the_heading(self):
+        html = dashboard.render(self.board, ROOT, BASE)
+        cards = {item['name']: item for item in self.board['cognition']}
+        for name, scope in (('主体接续', '暂停门与整帧存取'), ('运动脑', '单步执行、中断与拦截')):
+            with self.subTest(name=name):
+                heading = html.split(f'<h4>{name} · ', 1)[1].split('</h4>', 1)[0]
+                self.assertEqual(heading, f'仅{scope}获独立验证')
+                self.assertEqual(cards[name].get('verified_scope'), scope)
+                self.assertEqual(cards[name]['state'], '独立验证')
+        for invalid in (None, '', '   '):
+            board = copy.deepcopy(self.board)
+            item = next(c for c in board['cognition'] if c['name'] == '主体接续')
+            if invalid is None:
+                item.pop('verified_scope', None)
+            else:
+                item['verified_scope'] = invalid
+            with self.subTest(scope=invalid), self.assertRaises(ValueError):
+                dashboard.render(board, ROOT, BASE)
+
     def test_six_systems_and_no_unearned_live_evidence(self):
         names = ['思考脑', '潜意识脑', '运动脑', '记忆与成长', '认知协同', '主体接续']
         self.assertEqual([c['name'] for c in self.board['cognition']], names)

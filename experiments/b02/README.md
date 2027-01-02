@@ -2,7 +2,9 @@
 
 2027-01-01 · [数据准备 #29](https://github.com/fuzhu0102/genesis/issues/29) · [人体研究与数值口径](../../research/b02/measures.md) · [对照目录](pairs.csv) · [展开的开发例](examples.json)
 
-**[当前方向：主体接续、已有结论与未解问题](../../docs/continuity/subject.md)** · [第二轮设施对照](checkpoint.md) · [首轮结果与局限](wave01.md) · [预检记录](preflight.md)。[第三轮物理例](contact.md)仅作历史记录，不计入 B02 进展。
+> **原实验路线暂停。** B02 工程工作仍在继续，见[主线工作地图](../../docs/README.md)。下文保留事前设计和开发数据，不是启动说明。
+
+[主体接续的未解问题](../../docs/continuity/subject.md) · [第二轮设施对照](checkpoint.md) · [首轮结果与局限](wave01.md) · [预检记录](preflight.md)。[第三轮物理例](contact.md)仅作历史记录，不计入 B02 进展。
 
 以下保留首轮实验前的设计与估算。本批只对匿名、静态、互不驱动的记录做离线核对。没有运行中的身份，也不把读档、重演或造一个接替者用作本人试验。
 

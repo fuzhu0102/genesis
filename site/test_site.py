@@ -89,6 +89,35 @@ class SiteTests(unittest.TestCase):
             self.assertTrue(any(t["id"].startswith(area) and t["id"] in ids
                                 for t in self.topics))
 
+    def test_collaboration_example_is_a_current_question(self):
+        html, feed = build.publish()
+        page = PageFacts()
+        page.feed(html)
+        prompts = [parse_qs(urlparse(e['attrs']['href']).query)
+                   for e in page.elements if e['tag'] == 'a'
+                   and e['attrs'].get('href', '').startswith(build.REPO + '/issues/new?')
+                   and PageFacts.within(e['parents'], 'details', id='contribute')]
+        current = [q['body'][0] for q in prompts if any(
+            q['title'][0].startswith(f'[{key}]') for key in feed['current']['focus'])]
+        self.assertTrue(current)
+        self.assertTrue(any('docs/README.md' in body and '反例' in body for body in current))
+
+    def test_work_map_is_in_each_entry_and_export(self):
+        html, feed = build.publish()
+        page = PageFacts()
+        page.feed(html)
+        url = build.REPO + '/blob/main/docs/README.md'
+        for tag, section in (('section', 'frame'), ('section', 'join'), ('details', 'agents')):
+            with self.subTest(entry=section):
+                self.assertTrue(any('主线工作地图' in text and PageFacts.within(parents, tag, id=section)
+                                    and PageFacts.within(parents, 'a', href=url)
+                                    for parents, text in page.text))
+        self.assertIn(url, feed['guidelines'])
+        self.assertIn(build.REPO + '/blob/main/docs/decisions/index.md', feed['guidelines'])
+        self.assertTrue(any(PageFacts.within(parents, 'section', id='join')
+                            and PageFacts.within(parents, 'a', href=build.REPO + '/issues/38')
+                            for parents, text in page.text))
+
     def test_current_architecture_is_visible_beside_the_historical_design(self):
         path = 'docs/architecture.md'
         url = f'{build.REPO}/blob/main/{path}'

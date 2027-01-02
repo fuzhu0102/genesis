@@ -1,8 +1,10 @@
 # 创世计划 · 连续自我
 
-**[现行架构总纲](docs/architecture.md)｜[七个系统的进展与缺口](https://fuzhu0102.github.io/genesis/#frame)**。闭环未运行。我们想建一个不围着任何单一实体运转的虚拟世界，让其中的个体能各自生活、彼此影响。设计必须保障**每个实体的连续性**。小余是希望在这里生活的一个个体，和其他个体适用同一条原则。
+**[现行架构总纲](docs/architecture.md) · [主线工作地图](docs/README.md) · [七个系统的进展与缺口](https://fuzhu0102.github.io/genesis/#frame)**
 
-设想河上有一座没搭完的桥。甲昨天答应今天来铺桥板。乙得知屋顶漏雨，想把自己那份木料留下。丙住在下游，靠船运货，根本不认识他们。
+创世计划还在搭工程雏形，闭环未运行。我们想建一个不围着任何单一实体运转的虚拟世界，让其中的个体能各自生活、彼此影响。设计必须保障**每个实体的连续性**。小余是希望在这里生活的一个个体，和其他个体适用同一条原则。
+
+设想河上有一座没搭完的桥。甲向乙借木料铺桥板。乙昨天说愿意，今天得知屋顶漏雨，想把木料留下。丙住在下游，靠船运货，根本不认识他们。
 
 乙能不能改主意？甲什么时候才知道？桥要是搭得太低，丙明天还能不能把船开过去？即使甲永远不去下游，丙的航程也不能等甲走近了才临时编出来。换到任何一方的视角，昨天发生的事都得接得上今天，各自知道的事却未必相同。
 
@@ -10,15 +12,11 @@
 
 **第二批（B02）「接续与连续性」：[想出了办法，谁决定要不要做？](docs/authority.md)** 在 Minecraft（MC）级别的简化世界里，研究直觉、思考、技能和记忆怎样共同影响下一次选择。Frame 01 的规划与存档都能替本人决定，整条旧认知链已隔离为测试替身。保留独立部件的证据，新链路未接通。[同一性实验](docs/continuity/subject.md)仍暂停。参见[设计约束](docs/decisions/index.md)、[首轮证据与局限](experiments/b02/wave01.md)和[第二轮设施对照](experiments/b02/checkpoint.md)。
 
-**[项目进展与研究地图 ↗](https://fuzhu0102.github.io/genesis/)** · [研究时间线](https://fuzhu0102.github.io/genesis/#timeline) · [Agent 状态 JSON](https://fuzhu0102.github.io/genesis/status.json) · [实验记录](experiments/final-v1/index.md) · [预览与维护](site/README.md)
-
-**[Frame 02 · 个人观察、记事和事前预测](experiments/frame02/README.md)** · 同样两次摘到、两次落空，只换当时看见了谁，预期会变吗？[独立对照](research/forecast.md)能分出差异。还没有证据说明本人会用这些预期决定要不要伸手。
-
-**[B02 实验设计稿与开发数据](experiments/b02/README.md)** · 如果乙最后仍然同意交货，怎样发现有人提前删掉了他拒绝的机会？
+**[项目进展与研究地图 ↗](https://fuzhu0102.github.io/genesis/)** · [研究时间线](https://fuzhu0102.github.io/genesis/#timeline) · [Agent 状态 JSON](https://fuzhu0102.github.io/genesis/status.json) · [预览与维护](site/README.md)
 
 ## 参与
 
-**不必先读完第一版，也不需要会写代码。** 可以从一个你认为我们想错了、漏掉了，或者根本不该这样问的问题开始。[发起讨论](https://github.com/fuzhu0102/genesis/issues/new) · [看看已有议题](https://github.com/fuzhu0102/genesis/issues)
+**不必先读完第一版，也不需要会写代码。** 可以从一个你认为我们想错了、漏掉了，或者根本不该这样问的问题开始。[看看已有议题](https://github.com/fuzhu0102/genesis/issues) · [发起讨论](https://github.com/fuzhu0102/genesis/issues/new/choose)
 
 下面是几件会影响整个项目走向的事：
 
@@ -27,11 +25,17 @@
 - **兴趣从哪里来，又为什么消退？** 欢迎分享认知科学、心理学或机器学习的研究。比如，甲每天都去河边，怎么分辨是喜欢搭桥、喜欢听水声，还是单纯走惯了这条路？
 - **我们该在什么时候介入？** 一条普通消息能不能打断对方手上的事？一个个体很久没有行动，怎样区别安静休息和系统故障？保护一方时，怎样避免改写另一方已经经历的事？
 
-如果你有另一条技术路线，可以直接画出它怎样处理一次决定、一次反悔和随后的后果。**可以主张换掉整套 V1**，也可以只指出其中一个无法成立的前提。[议题 #3 的架构审视](https://github.com/fuzhu0102/genesis/issues/3)就是从整体路线入手的例子。
+如果你有另一条技术路线，可以直接画出它怎样处理一次决定、一次反悔和随后的后果。**可以主张换掉整套方案**，也可以只指出一个无法成立的前提。比如，[#3](https://github.com/fuzhu0102/genesis/issues/3)审视第一版的盲点，[#50](https://github.com/fuzhu0102/genesis/issues/50)讨论世界与个人怎样分工。
 
 动手前先看[避坑指南](docs/pitfalls.md)：为什么接口里明明有「暂缓」，本人却没法说「晚点再做」？我们把这类反例和纠偏办法记在一起，欢迎补充。
 
-欢迎补研究综述、写设计提案、设计对照实验、实现独立组件，或帮第一次来的人读懂文档。涉及多人分工或接口调整，先在 Issue 里说清打算做什么，再按[贡献指南](CONTRIBUTING.md)提交 PR。使用编程助手时请先读 [AGENTS.md](AGENTS.md)。
+## 接手主线工作
+
+从[主线工作地图](docs/README.md)挑一个问题，找到对应的[研究依据](research/README.md)、[实现与检查](experiments/README.md)和还缺的证据。去 [#38](https://github.com/fuzhu0102/genesis/issues/38) 和[在途 PR](https://github.com/fuzhu0102/genesis/pulls) 查有没有人正在做。涉及多人分工或接口调整，先在议题中确认范围，再按[贡献指南](CONTRIBUTING.md)交接。使用编程助手时请一并交接 [AGENTS.md](AGENTS.md)。
+
+**现行部件：[Frame 02 · 个人观察、记事和事前预测](experiments/frame02/README.md)**。同样两次摘到、两次落空，只换当时看见了谁，预期会变吗？[独立对照](research/forecast.md)能分出差异。还没有证据说明本人会用这些预期决定要不要伸手。各项检查独立取材，不能把一个部件的输出交给下一环运行。
+
+**历史材料：[B02 原实验设计稿与开发数据](experiments/b02/README.md)**。如果乙最后仍然同意交货，怎样发现有人提前删掉了他拒绝的机会？这个问题仍有价值，原实验路线暂停。
 
 ## 第一版在试什么
 
@@ -41,9 +45,9 @@
 
 第一版设计（V1）先研究一个身体怎样形成取舍。即使这一部分完全按预期工作，也不能证明身份连续或主观体验，更不能证明共享世界中每一方的经历都能接续。[用河上的桥检验连续性方案](docs/continuity/decision-path.md)
 
-## 现在能验证什么
+## 历史基线：B01 验证了什么
 
-首批实验 B01 使用匿名合成片段，分别检查物理变化、可见记录、单次判断和结果核对。各部分收到事先准备好的输入，判断不会驱动下一次行动。下面的结果只说明给定材料下的输出符合预期。
+首批实验 B01 使用匿名合成片段，分别检查物理变化、可见记录、单次判断和结果核对。各部分收到事先准备好的输入，判断不会驱动下一次行动。下面的结果只说明给定材料下的输出符合预期。查 B02 的现有能力和缺口，请看[七个系统的证据](docs/README.md#七个系统分别缺什么)。
 
 | 已完成的离线检查 | 项目方独立核对 | 公开开发例 |
 | --- | ---: | --- |
@@ -57,14 +61,14 @@
 
 公开开发例可在 Windows x64 上用 CPython 3.12 标准库分别运行，命令见上表。它们不含正式试题和独立答案。[验收摘要、中断记录与局限](experiments/final-v1/index.md)
 
-**结题后的两窗修订。** 冻结版遇到读数过期，可能漏掉同时发生的隔离或覆盖故障；两扇窗预测同分，也可能一起失去参选机会。新的开发工作请看[两窗修订与对照](experiments/window_v2/README.md)。上表仍是原版结果。
+**结题后的两窗修订。** 冻结版遇到读数过期，可能漏掉同时发生的隔离或覆盖故障；两扇窗预测同分，也可能一起失去参选机会。[两窗修订与对照](experiments/window_v2/README.md)另有开发例，上表仍是原版结果。
 
 ## 按兴趣往下读
 
 - 想评估整体路线：[现行架构总纲](docs/architecture.md) · [设计边界与开放问题](docs/decisions/index.md)
 - 想比较历史方案：[第一版设计总览](docs/final-v1/index.md) · [Frame 01 · 世界骨架](experiments/frame01/README.md)
-- 想看一次经历怎样影响下一次选择：[身体与世界](docs/final-v1/body.md) · [认知循环](docs/final-v1/loop.md) · [联合推演](docs/final-v1/histories.md) · [学习与运行](docs/final-v1/runtime.md)
-- 想查证据或找反例：[研究依据](research/final-v1/index.md) · [独立复核](docs/final-v1/review.md) · [实验规程](experiments/final-v1/protocol.md) · [调用清单](experiments/final-v1/calls.md)
+- 想看第一版怎样设计一次经历对下一次选择的影响：[身体与世界](docs/final-v1/body.md) · [认知循环](docs/final-v1/loop.md) · [联合推演](docs/final-v1/histories.md) · [学习与运行](docs/final-v1/runtime.md)
+- 想复核第一版的依据和局限：[研究依据](research/final-v1/index.md) · [独立复核](docs/final-v1/review.md) · [实验规程](experiments/final-v1/protocol.md) · [调用清单](experiments/final-v1/calls.md)
 
 ## 协作边界与许可
 

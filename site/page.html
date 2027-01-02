@@ -57,7 +57,7 @@ $story
 
   <section id="frame" tabindex="-1" class="wrap section">
     $frame
-    <div class="refs"><a href="$repo/blob/main/docs/architecture.md">现行架构总纲 $out</a><a href="#timeline">研究时间线</a><a href="#activity">协作动态</a><a href="$repo/issues/new">指出缺口 ↗</a></div>
+    <div class="refs"><a href="$repo/blob/main/docs/README.md">主线工作地图 $out</a><a href="$repo/blob/main/docs/architecture.md">现行架构总纲 $out</a><a href="#timeline">研究时间线</a><a href="#activity">协作动态</a><a href="$repo/issues/new/choose">指出缺口 ↗</a></div>
   </section>
   <section id="map" class="wrap section">
     <div class="head">
@@ -140,15 +140,18 @@ $story
           <small>登录 GitHub 后提交 · 只用虚构情境</small>
         </aside>
       </div>
+      <h3>接手主线工作</h3>
+      <p>乙没送来木料，是没想完、不愿送，还是迈出的脚步被拦住了？从一个问题找到对应系统、原始证据和缺口。先查在途工作，再约定要补的证据和会改的接口。</p>
+      <div class="refs"><a href="$repo/blob/main/docs/README.md">主线工作地图 $out</a><a href="$repo/issues/38">协调分工 · #38 $out</a><a href="$repo/pulls">在途 PR $out</a><a href="$repo/blob/main/CONTRIBUTING.md">贡献与交接 $out</a></div>
       <div class="refs"><a href="$repo/blob/main/docs/architecture.md">架构总纲：世界、身体与心智怎样分工 $out</a><a href="$repo/blob/main/docs/pitfalls.md">避坑指南：桥可以简化，船夫不能省 $out</a></div>
       <details class="drawer" id="contribute">
         <summary>其他参与方式 <small>查资料、审设计、补测试</small>$down</summary>
         <div class="tasks">
           <a href="$literature"><b>推荐一份资料 $out</b><span>怎样辨别原来的决定者和读过档案的接替者？请给出公开链接和关键段落，帮我们比较两种解释。</span></a>
-          <a href="$repo/issues/3"><b>讨论架构 · #3 $out</b><span>如果沿用第一版，哪一步会丢掉某个人的经历？请画出一次决定与后果，指出失效的环节。</span></a>
-          <a href="$testing"><b>提议一个测试 $out</b><span>两扇窗提供相同线索，观察代价却不同。请设计一组输入和预期选择，检验修订方案会不会多花代价。</span></a>
+          <a href="$repo/issues/50"><b>讨论架构 · #50 $out</b><span>哪些事实应交给世界核对，哪些只属于本人？请举一个接口太窄就会丢失的区别。</span></a>
+          <a href="$testing"><b>写一个反例 · D1 $out</b><span>甲没收到木料。乙没听到请求，和听到了还没想好，留下的记录有何不同？请写出两人各自能知道的事。</span></a>
         </div>
-        <div class="refs"><a href="$repo/blob/main/experiments/window_v2/README.md">两窗修订与公开开发例 $out</a><a href="$repo/issues">已有议题 $out</a><a href="$repo/blob/main/CONTRIBUTING.md">贡献指南 $out</a><a href="$design">第一版设计 $out</a></div>
+        <div class="refs"><a href="$repo/blob/main/research/README.md">研究索引 $out</a><a href="$repo/blob/main/experiments/README.md">实验索引 $out</a><a href="$repo/issues">已有议题 $out</a><a href="$repo/blob/main/experiments/window_v2/README.md">历史对照：两窗修订 $out</a><a href="$design">第一版设计 $out</a></div>
       </details>
     </div>
   </section>
@@ -186,7 +189,7 @@ $story
     </details>
     <details class="drawer" id="agents">
       <summary>开发者与 Agent <small>状态数据与协作规则</small>$down</summary>
-      <div class="refs"><a href="$status_url">项目状态 JSON $out</a><a href="$repo/blob/main/AGENTS.md">Agent 协作规则 $out</a><a href="$repo/blob/main/docs/architecture.md">现行架构总纲 $out</a><a href="$repo/blob/main/docs/pitfalls.md">避坑指南 $out</a><a href="$repo/blob/main/CONTRIBUTING.md">贡献指南 $out</a><a href="$repo/blob/main/site/README.md">数据说明 $out</a></div>
+      <div class="refs"><a href="$status_url">项目状态 JSON $out</a><a href="$repo/blob/main/AGENTS.md">Agent 协作规则 $out</a><a href="$repo/blob/main/docs/README.md">主线工作地图 $out</a><a href="$repo/blob/main/docs/architecture.md">现行架构总纲 $out</a><a href="$repo/blob/main/docs/decisions/index.md">有效决策 $out</a><a href="$repo/blob/main/docs/pitfalls.md">避坑指南 $out</a><a href="$repo/blob/main/CONTRIBUTING.md">贡献指南 $out</a><a href="$repo/blob/main/site/README.md">数据说明 $out</a></div>
     </details>
   </div>
 </main>
