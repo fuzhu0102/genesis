@@ -96,6 +96,27 @@ def matches(row, cards):
 
 
 class Attribution(unittest.TestCase):
+    def test_one_true_tag_cannot_distinguish_a_decision_and_an_old_motor_stop(self):
+        # Each row lists the tags that could truthfully be kept on their own.
+        cases = {
+            ('R', 'no program'): ('R',),
+            ('D', 'no program'): ('D',),
+            ('R', 'blocked'): ('R', 'I'),
+            ('D', 'blocked'): ('D', 'I'),
+        }
+        choices = list(product(*cases.values()))
+        self.assertEqual(len(choices), 4)
+        self.assertEqual(max(len(set(tags)) for tags in choices), 3)
+
+        # Keeping the personal decision plus a separate program record suffices.
+        # Adding just the visible result (no step in all four cases) does not.
+        decisions = ('R', 'D', 'R', 'D')
+        programs = ('no program', 'no program', 'blocked', 'blocked')
+        self.assertIn(decisions, choices)
+        self.assertEqual(tuple(zip(decisions, programs, strict=True)), tuple(cases))
+        for tags in choices:
+            self.assertLess(len({(tag, 'no step') for tag in tags}), len(cases))
+
     def test_no_act_and_counts_lose_information_even_with_unlimited_space(self):
         issued = {'R': None, 'D': None}
         by_action = Counter(tuple(issued[x] for x in row) for row in answers(3))
