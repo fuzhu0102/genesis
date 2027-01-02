@@ -31,6 +31,17 @@ class CognitionBoard(unittest.TestCase):
         self.assertNotIn('同样往前走，哪一步是刚决定的？看手写对照', html)
         self.assertFalse(b['executed'])
 
+    def test_retired_evidence_keeps_the_limits_of_each_example(self):
+        cards = {c['name']: c for c in self.board['cognition']}
+        with self.subTest(case='condensed practice only'):
+            self.assertIn('只凭概括时，最强', cards['潜意识脑']['known'])
+        with self.subTest(case='reading types, not all dates'):
+            claim = cards['主体接续']['known']
+            self.assertIn('亲历情境里的布尔值不能换成数字', claim)
+            self.assertNotIn('布尔值不能冒充日期', claim)
+        with self.subTest(case='historical call order, not the retired entry'):
+            self.assertIn('experiments/frame01/test_boundary.py', cards['认知协同']['evidence'])
+
     def test_a_missed_chance_is_not_a_lost_question(self):
         html = dashboard.render(self.board, ROOT, BASE)
         for term, section in (('这次不试', self.board['cognition'][0]['known']),
