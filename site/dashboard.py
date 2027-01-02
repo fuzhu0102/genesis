@@ -113,19 +113,20 @@ def render(board, root, base):
     return f'''<div class="head"><h2>世界骨架</h2><b>{escape(board['milestone'])}</b></div>
       <h3 class="chain">{escape(board['chain'])}</h3>
       <p>{escape(board['now'])}</p><p class="gate">{escape(board['intervention'])}</p>
-      <details class="tradeoffs" open><summary>同样往前走，哪一步是刚决定的？看手写对照</summary>
+      <p class="refs"><a href="{escape(base)}docs/authority.md">谁在替个体决定？看逐项复核和替代路线</a></p>
+      {cognition}
+      <details class="tradeoffs"><summary>旧控制器对照 · 同样往前走，哪一步是刚决定的？</summary>
       <ul>{movement}</ul><p><a href="{escape(base+'research/habits.md')}">习惯与主动控制的研究分歧</a> ·
       <a href="{escape(base+'research/cognition.md')}">从空历史推演，未联试</a></p></details>
-      <details class="tradeoffs"><summary>同样没动，怎么区分原因？看手写对照</summary><ul>{still}</ul>
+      <details class="tradeoffs"><summary>旧控制器对照 · 同样没动，怎么区分原因？</summary><ul>{still}</ul>
       <p><a href="{escape(base+'research/choice.md')}">研究依据：会用的办法，为什么这次没用？</a></p></details>
-      {cognition}
       <div class="river-case"><iframe sandbox title="静态样景：同一片河岸，三种视野" srcdoc="{escape(sketch)}"></iframe>
       <div><h3>一颗果子，三个视角</h3><p>点 A、B、C 切换视野。白天能看两格。A 很饿，B 很累，两人都能看见果子，但看不见对方的饥饿或疲劳。C 在河对岸，看不见他们，也有自己的时间。</p>
       <p><b>手写对照</b> · 假如两人都伸手，只有一人能拿到。另一人可以记得落空。若只是说愿意送，果子依旧在原来的背包里。</p></div></div>
       <details class="tradeoffs"><summary>这版做了哪些取舍？看五项工作与风险</summary><ul>{work}</ul></details>
       <div class="systems">
       {''.join(cards)}</div>
-      <div class="refs"><a href="{escape(base)}docs/cognition.md">分工、风险与里程碑</a>
+      <div class="refs"><a href="{escape(base)}docs/cognition.md">旧协作方案与局限</a>
       <a href="{escape(base)}docs/frame01.md">旧接口基线</a>
-      <a href="{escape(base)}experiments/frame01/wiring.py">接线源码</a>
+      <a href="{escape(base)}experiments/frame01/wiring.py">已退役的入口</a>
       <a href="{escape(base)}experiments/frame01/README.md">怎样复核</a></div>'''

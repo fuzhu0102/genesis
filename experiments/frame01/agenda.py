@@ -1,4 +1,4 @@
-"""Personal attention: compare remembered changes, not the world's damage schedule."""
+"""D12 test double only: hand-written attention and topic selection."""
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from frame import Body, Choice, Mind, View, distance, grid_point

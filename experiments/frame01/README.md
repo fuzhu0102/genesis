@@ -2,7 +2,11 @@
 
 [项目首页](../../README.md) · [研究对照：一颗果子能否交两次？](../../research/frame01.md) · [七系统进度](../../docs/progress/frame.json)
 
-第二次试验研究一个人如何边想边行动，又能推翻自己的旧决定。[认知协同与验收](../../docs/cognition.md) · [实测检索和研究依据](../../research/cognition.md)。`choose`、`revise` 只保留为旧接口的测试替身，不在当前接线中。
+**已退役，仅作部件对照。** [决定权重审](../../docs/authority.md)发现，默认采纳和存档校验都在替本人作决定。撤回认知能力与准入判断。旧接线仅留[文本反例](controller.py.txt)，[入口](wiring.py)无条件拒绝。下一步分别核对个人预测与发令前的权衡。未联试。
+
+## 以下为历史方案与独立对照
+
+本目录的手写认知、决策及相应核对器全部是测试替身，不得接入正式系统或用作认知验收。独立核过的世界、身体和存储机制须分离复核后才能复用。[旧协同方案](../../docs/cognition.md) · [实测检索和研究依据](../../research/cognition.md)。
 
 读图和身体见 [frame.py](frame.py)，共同裁定见 [effects.py](effects.py)。[经验与直觉](experience.py)影响注意、唤起步法或抑制一步，[联想](association.py)提供线索。[思考](planning.py)检查路线和反例，可改写同一份[动作程序](control.py)。[运动](motor.py)执行和中断，不选目的地。[整帧检查](continuity.py)核对每个人的前后记录。入口锁止，只能分别核对各部件或读源码。
 
@@ -60,6 +64,6 @@ python -B -X utf8 -m unittest discover -s site
 node --check site/page.js
 ```
 
-[调度与存储](boundary.py)只用临时目录中的手写记录检查。[静态接线检查](test_boundary.py)解析 [wiring.py](wiring.py) 的语法树，不导入、不调用入口。数据库只用来验证一次独立写入和拒绝矛盾记录，不恢复个体。[系统分工、假设、里程碑与撤回条件](../../docs/frame01.md)。
+[调度与存储](boundary.py)只用临时目录中的手写记录检查。[静态检查](test_boundary.py)分别解析 [wiring.py](wiring.py) 和 [旧接线文本](controller.py.txt) 的语法树，不导入、不调用入口。数据库只用来验证独立写入和拒绝矛盾记录，不恢复个体。[系统分工、假设、里程碑与撤回条件](../../docs/frame01.md)。
 
 成本：小网格，Python 标准库，有限匿名输入。每个部件独立取材，禁止把输出喂给其他环节。网站只画静态示意。闭环未运行，不开展 B02 同一性实验。

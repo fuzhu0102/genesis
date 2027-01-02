@@ -1,4 +1,4 @@
-"""Semantic cue ordering, not reward. Model input is a closed, impersonal vocabulary."""
+"""D12 test double only: frozen cue order over a closed, impersonal vocabulary."""
 import math
 import http.client
 import json

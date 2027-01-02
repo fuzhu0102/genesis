@@ -18,6 +18,7 @@ RECORDS = ROOT / 'docs' / 'progress'
 REPO = progress.REPO
 STATES = {"checked": "部分验证", "design": "已有设计", "open": "尚待解决"}
 SOURCES = {
+    "docs/authority.md": "决定权重审：从候选到存档",
     "experiments/frame01/README.md": "世界骨架与独立检查",
     "experiments/frame01/test_agenda.py": "同一身体拦截，不同的选择",
     "experiments/frame01/test_adoption.py": "值得再试，也可以这次不试吗？",
