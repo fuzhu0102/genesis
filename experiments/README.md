@@ -14,6 +14,16 @@
 | 没发令也有经历吗 | [personal.remember](frame02/personal.py) · [记事对照](frame02/test_personal.py) | 可记录身体变化和表态。回执另备；不反推本人为何没有发令。 |
 | 哪些经历会改变事前估计 | [forecast.forecast](frame02/forecast.py) · [预测对照](frame02/test_forecast.py) | 给定记忆、所见和备选办法，区分直接经验、类比和未分配份额。没有本人取舍的调用者。 |
 
+## B02 候选离线部件（待终审，不串联运行）
+
+对应[心智运行时候选设计](../docs/mind_runtime.md)。以下每组仅在各自匿名静态合成材料上独立核验，不替代终审验收，未运行闭环或真实模型。
+
+| 要核对什么 | 独立目录与说明 | 已知边界 |
+| --- | --- | --- |
+| 四通道正交交接、LET 跨拍思考、内生显著性与模型反奉承审计 | [mind_runtime](mind_runtime/README.md) · [显著性研究](../research/endogenous_salience.md) · [模型审计研究](../research/model_onboarding_audit.md) | 纯离线标准库检查；诊断替身仅验检测器区分力，真实通用模型准入需另行授权。 |
+| 多方知情矩阵、承诺阶段链（W1–W7 / R1–R8）与保守事件地平线 | [world_epistemics](world_epistemics/README.md) · [多方知情研究](../research/world_epistemics.md) | 只读审计与单拍静态仲裁；复议门禁永不直接签发许可，未接入动态世界调度器。 |
+| 计数器 PRNG 非干涉、SQLite 单调隔离令牌与 D06/E3 灾损门禁 | [continuity_audit](continuity_audit/README.md) · [连续性与隔离令牌研究](../research/continuity_and_fencing.md) | 离线 SQLite 与只读清单门禁；不含真实回档/复活接口，`e3_status` 恒定 `continuity_unproven`。 |
+
 ## B02 旧工程与暂停路线
 
 - [Frame 01](frame01/README.md)：旧控制链退役。[入口](frame01/wiring.py)拒绝执行，[旧控制器](frame01/controller.py.txt)仅供静读。世界、运动、存储等旧部件的局部证据见[系统卡](../docs/progress/frame.json)。[早期视野与选择对照](frame01/test_frame.py)等旧测试里的指定选择不是新实现应该复现的行为。
