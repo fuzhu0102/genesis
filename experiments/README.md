@@ -18,6 +18,8 @@
 
 [两次经历之间的联系](associations/README.md)用独立手填的个人记录查找共同线索，另有四份各自取材的纸面检验。[研究依据](../research/associations.md)说明为什么能找到关联仍不能证明本人愿意行动。未接入 Frame 02。
 
+[别处的体验怎样牵动旧联系](experience_reappraisal/README.md)用两份独立题面检查情景借用与向量读取。[反例](../research/experience_reappraisal.md)说明为什么不能从读数直接推断意愿。
+
 ## B02 旧工程与暂停路线
 
 - [Frame 01](frame01/README.md)：旧控制链退役。[入口](frame01/wiring.py)拒绝执行，[旧控制器](frame01/controller.py.txt)仅供静读。世界、运动、存储等旧部件的局部证据见[系统卡](../docs/progress/frame.json)。[早期视野与选择对照](frame01/test_frame.py)等旧测试里的指定选择不是新实现应该复现的行为。
