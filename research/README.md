@@ -17,6 +17,10 @@
 - [共同资源会不会交两次](frame01.md)与[多方知情表](../docs/continuity/world-cases.md)：一人获准、双方同意、实际可行是不同的判断。前者涉及旧部件，后者是设计对照。
 - [睡眠与暂停](b02/sleep.md)、[人体研究与数值口径](b02/measures.md)和[汇总数据](b02/measures.csv)给出类比与限度。结合[静态反例](../experiments/b02/checkpoint.md)读[主体接续](../docs/continuity/subject.md)。不能用记录相符证明原主体延续，也不据此重启实验。
 
+## 阶段性架构收敛与选型评估
+
+- [技术路线全面比较、评估与架构收敛选型报告（候选）](architecture_selection.md)：以总架构师视角对 `main` 及 `#38`–`#63` 提案做硬性筛选、消费级硬件账核算、三套候选整体架构（含轻量混合 `A + C-lite`）十维度比较、独立反对派反证修订，以及选型前阻塞门 V0 与负责人 6 项取舍清单。
+
 ## 历史依据
 
 [为什么会用却没用](choice.md)、[同一身体的分工](cognition.md)中的手写取舍仅作反例或纸面对照。[第一版研究](final-v1/index.md)对应 [V1 设计](../docs/final-v1/index.md)和 [B01 分项结果](../experiments/final-v1/index.md)，不能替代现行验收。
