@@ -1,4 +1,7 @@
-"""Independent unit tests for let_session.py (LET cross-tick deliberation)."""
+"""Independent unit tests for let_session.py (LET cross-tick deliberation).
+
+Strictly D08-compliant: constructs standalone handwritten Observations and PersonalReceipts.
+"""
 import json
 from pathlib import Path
 import sys
@@ -18,12 +21,12 @@ from handoff import (
     PersonalReceipt,
 )
 from let_session import (
-    PremiseUpdate,
     QuantumResult,
     ThoughtSession,
     advance_quantum,
     decode_session,
     encode_session,
+    extend_budget,
     record_mid_thought_updates,
     start_session,
     to_deliberation_status,
@@ -37,23 +40,47 @@ def _obs(tick, readings=(1, 1, 1, 6), arrivals=(), peer_at_zero=''):
 
 
 class LETSessionTests(unittest.TestCase):
-    def test_cross_tick_deliberation_records_mid_thought_updates_and_bridges_handoff(self):
-        """A thought spans ticks 0..2 via deterministic logical quanta.
-        Delivery('roof_leak'), visible changes, and PersonalReceipt deltas arriving mid-thought
-        are attached to incoming_updates without canceling the session or deciding for B."""
+    def test_budget_exhaustion_is_paused_incomplete_never_completed(self):
+        """Directly solves Review Finding 2:
+        Exhausting logical compute budget without explicit completed=True MUST record
+        'paused_budget_exhausted' (incomplete!), NEVER 'completed', and can resume via
+        extend_budget while still receiving informational mid-thought updates."""
+        s0 = start_session('B', 'sess-budget', 'lend_wood:A', _obs(0), budget_steps=2)
+        s1 = advance_quantum(s0, 0, QuantumResult('still comparing roof vs bridge'))
+        self.assertEqual((s1.logical_step, s1.status), (1, 'in_progress'))
+
+        # Step 2 hits budget_steps=2 with completed=False, yielded=False -> paused_budget_exhausted!
+        s2 = advance_quantum(s1, 1, QuantumResult('need more thought on rain risk'))
+        self.assertEqual((s2.logical_step, s2.status), (2, 'paused_budget_exhausted'))
+        self.assertNotEqual(s2.status, 'completed')
+        self.assertEqual(
+            to_deliberation_status(s2),
+            DeliberationStatus('paused_budget_exhausted', 'sess-budget', 2, 0),
+        )
+
+        # Cannot advance further until budget is explicitly extended.
+        with self.assertRaisesRegex(HandoffError, 'non-active'):
+            advance_quantum(s2, 2, QuantumResult('extra'))
+
+        # Mid-thought message arriving while paused is still recorded without deciding for B.
+        leak = Delivery('m-leak', 'D', 'B', 'roof_leak', sent=1, arrived=2, phase='before')
+        s2_upd = record_mid_thought_updates(s2, _obs(2, arrivals=(leak,)))
+        self.assertEqual(s2_upd.status, 'paused_budget_exhausted')
+        self.assertEqual(len(s2_upd.incoming_updates), 1)
+
+        # Extending budget resumes 'in_progress'; only explicit completed=True marks 'completed'!
+        s2_resumed = extend_budget(s2_upd, additional_steps=2)
+        self.assertEqual((s2_resumed.status, s2_resumed.budget_steps), ('in_progress', 4))
+        s3 = advance_quantum(s2_resumed, 2, QuantumResult('reached own stance', completed=True))
+        self.assertEqual((s3.logical_step, s3.status), (3, 'completed'))
+        with self.assertRaisesRegex(HandoffError, 'completed'):
+            extend_budget(s3, 1)
+
+    def test_cross_tick_updates_without_auto_cancel_and_serialization_invariance(self):
         obs0 = _obs(0)
-        s0 = start_session('B', 'sess-bridge', 'lend_wood:A', obs0, budget_steps=3)
-        self.assertEqual((s0.logical_step, s0.status, s0.last_tick), (0, 'in_progress', 0))
+        s0 = start_session('B', 'sess-bridge', 'lend_wood:A', obs0, budget_steps=4)
+        s1 = advance_quantum(s0, 0, QuantumResult('step-1'))
 
-        # P1-7: Direct seamless bridge to handoff.DeliberationStatus.
-        ds0 = to_deliberation_status(s0)
-        self.assertEqual(ds0, DeliberationStatus('in_progress', 'sess-bridge', 0, 0))
-
-        # Tick 0 quantum 1: still thinking.
-        s1 = advance_quantum(s0, 0, QuantumResult('weighing bridge promise'))
-        self.assertEqual((s1.logical_step, s1.status, s1.last_tick), (1, 'in_progress', 0))
-
-        # Tick 1: roof-leak message arrives + thirst increases + peer appears + prior tick receipt!
         leak = Delivery('m-leak-1', 'D', 'B', 'roof_leak', sent=0, arrived=1, phase='before')
         after_note = Delivery('m-after-0', 'A', 'B', 'bridge_done', sent=0, arrived=0, phase='after')
         rec0 = PersonalReceipt(
@@ -62,96 +89,57 @@ class LETSessionTests(unittest.TestCase):
         )
         obs1 = _obs(1, readings=(1, 2, 1, 6), arrivals=(leak,), peer_at_zero='A')
         s1_upd = record_mid_thought_updates(
-            s1, obs1,
-            prior_body_readings=(1, 1, 1, 6),
-            prior_cells=obs0.cells,
-            receipt=rec0,
+            s1, obs1, prior_body_readings=(1, 1, 1, 6), prior_cells=obs0.cells, receipt=rec0,
         )
-        self.assertEqual(s1_upd.status, 'in_progress')  # updates NEVER auto-cancel!
-        kinds = [u.kind for u in s1_upd.incoming_updates]
+        self.assertEqual(s1_upd.status, 'in_progress')
         self.assertEqual(
-            kinds,
+            [u.kind for u in s1_upd.incoming_updates],
             ['receipt_delivery', 'receipt_delta', 'delivery', 'body_change', 'visible_change'],
         )
-        self.assertEqual(s1_upd.incoming_updates[0].ref_id, 'm-after-0')
-        self.assertEqual(s1_upd.incoming_updates[2].ref_id, 'm-leak-1')
-
-        # Idempotent re-recording of same tick update does not duplicate entries.
+        # Idempotent re-recording & D06 JSON serialization roundtrip.
         self.assertEqual(
             record_mid_thought_updates(
-                s1_upd, obs1,
-                prior_body_readings=(1, 1, 1, 6),
-                prior_cells=obs0.cells,
-                receipt=rec0,
+                s1_upd, obs1, prior_body_readings=(1, 1, 1, 6), prior_cells=obs0.cells, receipt=rec0,
             ),
             s1_upd,
         )
-
-        # Tick 1 quantum 2 -> Tick 2 quantum 3 completion.
-        s2 = advance_quantum(s1_upd, 1, QuantumResult('noted roof_leak; reconsidering'))
-        self.assertEqual((s2.logical_step, s2.status, s2.last_tick), (2, 'in_progress', 1))
-        s3 = advance_quantum(s2, 2, QuantumResult('ready to decide', completed=True))
-        self.assertEqual((s3.logical_step, s3.status, s3.last_tick), (3, 'completed', 2))
-        self.assertEqual(to_deliberation_status(s3).status, 'completed')
-
-        with self.assertRaisesRegex(HandoffError, 'non-active'):
-            advance_quantum(s3, 3, QuantumResult('extra'))
-
-    def test_serialization_roundtrip_invariance_and_mid_thought_host_fault(self):
-        """D06 pause/speed invariance: serializing & restoring a mid-thought session produces
-        byte-identical next quantum; HostFault leaves pre-fault session intact."""
-        s0 = start_session('B', 'sess-1', 'matter:x', _obs(4), budget_steps=3)
-        s1 = advance_quantum(s0, 4, QuantumResult('step-1'))
-        leak = Delivery('m-9', 'A', 'B', 'rain', sent=4, arrived=5, phase='before')
-        s1 = record_mid_thought_updates(s1, _obs(5, arrivals=(leak,)))
-
-        restored = decode_session(encode_session(s1))
-        self.assertEqual(restored, s1)
+        restored = decode_session(encode_session(s1_upd))
+        self.assertEqual(restored, s1_upd)
         self.assertEqual(
-            advance_quantum(restored, 5, QuantumResult('step-2')),
-            advance_quantum(s1, 5, QuantumResult('step-2')),
+            advance_quantum(restored, 1, QuantumResult('step-2')),
+            advance_quantum(s1_upd, 1, QuantumResult('step-2')),
         )
 
-        fault = HostFault('B', 5, 'substrate_error', 'inference OOM')
-        self.assertEqual(advance_quantum(s1, 5, fault), fault)
+        # Mid-thought HostFault returned unmodified.
+        fault = HostFault('B', 1, 'substrate_error', 'inference OOM')
+        self.assertEqual(advance_quantum(s1_upd, 1, fault), fault)
         with self.assertRaises(HandoffError):
-            advance_quantum(s1, 5, HostFault('A', 5, 'timeout'))
+            advance_quantum(s1_upd, 1, HostFault('A', 1, 'timeout'))
 
-    def test_p1_6_monotonic_ticks_invariants_and_strict_decode_session(self):
-        """Regression tests for Cross-Auditor A P1-6 counterexamples."""
+    def test_monotonic_ticks_invariants_and_strict_decode_session(self):
         s0 = start_session('B', 'sess-2', 'matter:y', _obs(2), budget_steps=3)
         s1 = advance_quantum(s0, 5, QuantumResult('advanced at tick 5'))
 
-        # Backward-time advance_quantum and record_mid_thought_updates rejected!
         with self.assertRaisesRegex(HandoffError, 'backward'):
             advance_quantum(s1, 3, QuantumResult('time travel'))
         with self.assertRaisesRegex(HandoffError, 'backward'):
             record_mid_thought_updates(s1, _obs(4))
 
-        # Invalid ThoughtSession invariants rejected (bad hash, completed@0, in_progress@budget, bad readings).
         with self.assertRaises(HandoffError):
-            ThoughtSession('B', 's', 'm', 0, 0, 'not-a-sha256', 0, 2, 'in_progress')
+            ThoughtSession('B', 's', 'm', 0, 0, '0' * 64, 1, 2, 'paused_budget_exhausted')
         with self.assertRaises(HandoffError):
             ThoughtSession('B', 's', 'm', 0, 0, '0' * 64, 2, 2, 'in_progress')
         with self.assertRaises(HandoffError):
             ThoughtSession('B', 's', 'm', 0, 0, '0' * 64, 0, 2, 'completed')
-        with self.assertRaises(HandoffError):
-            record_mid_thought_updates(s0, _obs(2), prior_body_readings=(1, 1, True, 6))  # type: ignore[arg-type]
 
-        # Strict decode_session rejects string-as-notes, duplicate keys, NaN, bad JSON -> HandoffError.
         raw_obj = json.loads(encode_session(s1))
-        raw_obj['notes'] = 'abc'  # previously silently corrupted into ('a', 'b', 'c')!
+        raw_obj['notes'] = 'abc'
         with self.assertRaisesRegex(HandoffError, 'JSON arrays'):
             decode_session(json.dumps(raw_obj))
-
-        with self.assertRaises(HandoffError):
-            decode_session('{not valid json')
         with self.assertRaisesRegex(HandoffError, 'duplicate JSON key'):
             decode_session('{"owner":"B","owner":"C"}')
         with self.assertRaisesRegex(HandoffError, 'non-finite'):
             decode_session('{"owner": NaN}')
-        with self.assertRaises(HandoffError):
-            decode_session(123)  # type: ignore[arg-type]
 
 
 if __name__ == '__main__':

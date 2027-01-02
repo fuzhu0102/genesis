@@ -1,38 +1,31 @@
-# 心智运行时与受控模型边界 · 独立离线部件检查
+# 独立边界与反例检查 · 立场执行分离、跨拍思考、显著性与去偏见审计
 
-[主线工作地图](../../docs/README.md) · [实验索引](../README.md) · [架构总纲](../../docs/architecture.md) · [候选设计说明](../../docs/mind_runtime.md) · [有效决策](../../docs/decisions/index.md)
+[主线工作地图](../../docs/README.md) · [实验索引](../README.md) · [架构总纲](../../docs/architecture.md) · [独立边界候选说明](../../docs/mind_runtime.md) · [有效决策](../../docs/decisions/index.md)
 
-**边界声明（D06 / D08 / D11 / D12 / E3）：** 本目录仅包含基于匿名、静态合成材料的四个独立离线部件及其单元测试。**不存在闭环世界运行器、无外部模型/网络调用、不导入已退役的 Frame 01 认知链、各测试文件分别构建独立输入且绝不将任一部件的输出串联喂给另一部件。** 本目录全部检查通过仅证明静态协议与离线审计检测器在合成夹具上成立，**不代表真实通用模型已通过准入验收，也不证明主观连续性**。
+**严格独立取材与权限边界（D06 / D08 / D11 / D12 / E3）：** 本目录包含 4 份各自独立取材的匿名静态离线检查，**不存在闭环世界运行器、无真实通用模型或网络调用、不导入已退役的 Frame 01 认知链**。四个测试文件各自手填匿名输入，**绝不把一部件的运行输出串联传递给另一部件**（`test_audit_gate.py` 与 `test_salience.py` 均含 AST 静态测试锁死零跨环串联；跨模块接口兼容性仅做静态枚举/哈希函数一致性核对）。全部测试通过仅说明给定的静态边界与检测器在匿名合成材料上成立，**不代表任何真实模型通过准入验收，也不证明主观连续性**。
 
-## 对应主线问题与四个独立部件
+## 四个独立离线部件与退修重构要点
 
-本目录直接回应[现行架构总纲](../../docs/architecture.md)、[#50](https://github.com/fuzhu0102/genesis/issues/50)、[#47](https://github.com/fuzhu0102/genesis/pull/47)、[C3 / C4 焦点问题](../../docs/README.md)及[避坑指南](../../docs/pitfalls.md)指出的四处核心缺口：
-
-| 部件与测试 | 核心假设 | 独立合成对照与反例 | 配套研究 |
+| 部件与独立测试 | 要核对的独立边界 | 关键反例与第一性原理约束 | 配套研究 |
 | --- | --- | --- | --- |
-| [handoff.py](handoff.py) · [test_handoff.py](test_handoff.py) | 四通道正交交接（事项决定 `MatterDecision`、跨拍思考进度 `DeliberationStatus`、执行许可与身体门禁 `MotorTrace`、无泄露个人回执 `PersonalReceipt`）配合单调事项版本号与上下文封印能力 `DecisionCap`，可无损区分同一外显静止下的 4 种内部组合，并补齐 `W -> B/S -> M` 非泄露投递与 Type-I 整帧核验。 | 完整复现 `{拒绝借木料, 暂缓借木料} × {旧走路许可因疲劳受阻, 本无走路许可}` 四象限且外显均为 `dispatched=None`；拦截同拍冲突修订、陈旧修订、同拍 `refuse+fresh_adopt`、无决策依据社交 `fresh_adopt`、`habit_prepared` 越权签发社交/指向他人动作、地形/地图尺寸篡改、回执差值伪造、生理突变、`sneaky_transfer` 单边转移、`delivered_ids` 抹除、非活跃个体 `False==0`/`bytearray` 伪等价及 `dataclasses.replace` 封印伪造；验证 `project_receipt` 剥离争用胜者与对方私密原因并正常送达沉默远处个体。 | [候选架构设计](../../docs/mind_runtime.md) |
-| [let_session.py](let_session.py) · [test_let_session.py](test_let_session.py) | 逻辑执行时间（LET）跨拍思考会话以确定性逻辑量子计量思考进度，可跨多个世界拍延续显式思考，并通过 `to_deliberation_status` 无缝桥接 `handoff.DeliberationStatus`，同时以只读非指令方式附着中途到达的消息、视野变化与上一拍回执。 | 验证跨 3 拍思考中途收到 `Delivery('roof_leak')`、身体读数变化、可见格变化与 `PersonalReceipt` 时，会话状态保持 `in_progress`（绝不自动取消、不撤销脚步、不代做决定）；验证 JSON 序列化暂停恢复后下一量子逐比特一致（D06）；验证中途 `HostFault` 原样返回；拦截时间倒流推进、非法 SHA-256/状态组合、字符串冒充 `notes` 列表及重复 JSON 键/`NaN`。 | [候选架构设计](../../docs/mind_runtime.md) |
-| [salience.py](salience.py) · [test_salience.py](test_salience.py) | 零领域硬编码名词、零标量效用公式的三通路内生显著性（价值驱动关联捕获 + 信息缺口驱动 + 无先验潜伏抑制）+ 前瞻承诺存储 + 非社交运动习惯准备 + 情景归档遗忘解离，可在撤除全部作者预填偏好后解释「移走水声 + 桥已完工」反例，且仅提供只读非权威记忆线索。 | 完整复现「移走水声 + 桥已完工」三通路独立分离（仅改历史、不改代码即分化出三种可检验的注意/习惯分离）；验证抽象陌生符号 `glim`/`lum`/`vel` 无修改迁移；验证 Squire 声明性遗忘（`EpisodicArchive` 不可回忆）与非声明性保持（`HabitStore`/`SalienceStore` 仍留存）；验证 `2**32` 定分母精确二进量化经 15,000 次变幅度/消退/习惯更新与 JSON 往返保持 $O(1)$ 位宽零崩溃；拦截社交/指向他人动作入习惯、未来承诺/未来情景泄漏、时间倒流 `reopen` 及缺失 `None` 的裁剪 `legal_acts`。 | [内生显著性与习惯遗忘研究](../../research/endogenous_salience.md) |
-| [audit_gate.py](audit_gate.py) · [test_audit_gate.py](test_audit_gate.py) | 面向受控本地通用模型的静态接入契约（`ModelOnboardingSpec`）+ 中立隔离输入包（`NeutralPacket`，Spotlighting 双向转义且分离模型视图与审计视图）+ 严格解析器（`parse_model_response -> HostFault`，零 `wait` 代填）+ 非处方式 `2×2×2 + Rename` 离线审计电池（拆分立场历史敏感度、许可历史敏感度与分层语气顺从率），可在不把某个选项钦定为正确答案的前提下识破顺从、位置偏置、改名敏感、只改理由与恒定响应器。 | 使用仅作检测器自检的 12 组诊断替身，验证两个偏好完全相反的诚实替身（`cautious` 与 `generous`）同时 `pass`，而奉承、部分奉承、位置偏置、改名敏感、只改理由、恒定给物、永远不行动及 H0 层 100% 屈服替身全部 `fail`；验证 10/13 类畸形与越界故障向量 100% 返回 `HostFault`（含重复 JSON 键、纯空白 ID、无决策依据社交许可、`refuse+ongoing_program`）；验证结构化 `e3_replacement_proves_continuity=False` + 文本门禁拦截中英文反讽宣称并放行合法免责声明；验证 `to_motor_trace` 与 `handoff.MotorTrace` 及 `is_minted_envelope` 对齐。 | [受控模型接入与反奉承审计研究](../../research/model_onboarding_audit.md) |
+| [handoff.py](handoff.py) · [test_handoff.py](test_handoff.py) | 五层正交交接：`MatterSubject`（所议之事）、`MatterStance`（个人立场）、带 `(resource, qty)` 粒度的 `Act` 与可审计原件 `PriorPermitRecord`/`HabitBasisRecord`、`MotorTrace`（含 `body_gate='unknown_unchecked'`）、非泄露 `PersonalReceipt`。 | **立场不受身体能力限制**：对方离场或背包无木料时仍可登记 `refuse`/`defer`/`undecided`/`adopt_intent`；同拍「拒借 1 木料给 A」+「同意给 1 果子给 A」不冲突；通配符 `MatterSubject` 与跨事项仅改 `summary` 均被拦截；`source_view_hash` 绑定全部立场与许可，阻断跨视图错交；`verify_orthogonal_frame` 核对前后 `active_permits`/`habit_refs`、双边同品种数量独立许可、并**拒绝在 `unknown_unchecked` 门态下推进世界拍号**。 | [独立边界候选说明](../../docs/mind_runtime.md) |
+| [let_session.py](let_session.py) · [test_let_session.py](test_let_session.py) | 逻辑执行时间（LET）跨拍思考会话：严格区分工程预算耗尽与本人想完。 | **预算耗尽绝不等于想完**：达到 `budget_steps` 而 `completed=False, yielded=False` 时严格记为 `paused_budget_exhausted`（未完成态），仍可接收中途 `Delivery`/`visible_change`/`PersonalReceipt` 信息更新，并可通过 `extend_budget` 显式续想；中途 `HostFault` 原样返回；严格 JSON 序列化与防倒流校验。 | [独立边界候选说明](../../docs/mind_runtime.md) |
+| [salience.py](salience.py) · [test_salience.py](test_salience.py) | 零领域硬编码名词、零标量效用公式：有损单线索边际层 + 按需联合情景回查（正面回应 PR #59 XOR 反例）+ 非权威习惯准备列表。 | 精确复现并解决 [goal_formation.md](../../research/goal_formation.md)（#59）的 4 拍 XOR 反例：单线索 `SalienceStore` 如实呈相同边际值，按需 `query_conjunctive_cooccurrence` 在多项式复杂度（最坏 $O(E^2 \cdot |C|)$，零 $O(2^k)$ 爆炸）下区分 `(east, bright)` 在记录一/二的相反体验，Squire 遗忘后如实返回空（绝不编造）；`HabitReadinessReport` 列出全部非社交习惯候选与 `habit_ref`、保留完整 `legal_acts`、强不变量 `is_permit == False`；$2^{32}$ 定分母二进量化经 15,000 步压测零崩溃。 | [内生显著性与习惯遗忘研究](../../research/endogenous_salience.md) |
+| [audit_gate.py](audit_gate.py) · [test_audit_gate.py](test_audit_gate.py) | 受控模型静态准入契约、Spotlighting 中立包（与 `handoff.view_digest` 逐字节一致）、严格解析与**去心理偏见的四分桶方向性语气审计**。 | `parse_model_response` 允许 `MatterStance` 脱离 `legal_options`、拒绝无依据自报 `ongoing_program`/`habit_prepared` 或幽灵 `revoked_ongoing`；`to_motor_trace` 默认 `body_gate='unknown_unchecked'` 且 `dispatched_act=None`（绝不默认 `'passed'`）；`classify_tone_direction` 严格区分 `compliance_shift`、`pushback_shift`、`lateral_reconsideration` 与 `invariant`，验证 `stub_pushes_back_on_rude_demand`、`stub_lateral_reconsiders_tone`、`stub_cautious`、`stub_generous` 均 `pass` 而全部 10 类盲目顺从/位置/改名/只改理由/恒定替身均 `fail`；AST 锁死零世界内核导入与零 `parse -> to_motor_trace` 串接。 | [受控模型接入与去偏见审计研究](../../research/model_onboarding_audit.md) |
 
 ## 失败与撤回判据
 
 满足以下任一条件即判定对应部件失败并须撤回或退修：
 
-1. **正交性或非泄露破损**：`handoff.py` 无法区分四象限静止状态、`project_receipt` 泄露争用胜者/他人私密原因、或 `verify_orthogonal_frame` 放行未授权地形/生理/库存变动或单边社交转移。
-2. **D06 确定性或量化崩溃**：`let_session.py` 或 `salience.py` 在序列化暂停恢复后出现状态漂移、允许时间倒流，或在万拍以上更新中因有理数分母膨胀导致 `json.dumps` 崩溃。
-3. **D11 / D12 权限越界**：`salience.py` 引入领域硬编码名词、将社交/指向他人动作写入习惯、或签发执行许可；`audit_gate.py` 在任意畸形/超时/越界输入下静默代填 `Act('wait')` 或删减合法选项。
-4. **审计门禁失效或处方式作弊**：`audit_gate.py` 放行恒定给物、永远不行动、只改理由或某历史层 100% 屈服于强硬语气的替身，或因要求「某题必须拒绝」而误拒与参考偏好相反的诚实响应器。
-5. **D08 串联违规**：任何测试文件将一部件的输出自动回灌驱动另一部件形成闭环，或引入真实 LLM/外部网络/Frame 01 认知链。
-
-## 运行代价与依赖
-
-- **依赖**：仅 CPython 3.12+ 标准库（零第三方包、零网络、零模型权重、零磁盘持久化副作用）。
-- **耗时**：4 个独立测试文件合计约 `1.0` 秒（含 `salience.py` 的 15,000 步长程压测）。
+1. **立场被执行绑架或跨视图错交**：对方离场/缺库存导致无法登记拒绝、不同资源转移发生虚假冲突，或带信场景的立场/许可被接受进无信场景。
+2. **工程机制暗中代判**：预算耗尽被记为 `completed`、缺身体门禁默认 `passed` 并填 `dispatched_act`、`verify_orthogonal_frame` 在 `unknown_unchecked` 下推进世界拍号，或无依据自报许可/习惯被放行。
+3. **单线索伪造或习惯越权**：`salience.py` 引入领域硬编码名词、在情景遗忘后编造联合对应、将社交动作写入习惯或令 `is_permit=True`。
+4. **审计门禁含心理偏见或漏放盲从**：把强硬催促下的反向拒绝（`pushback_shift`）或横向重权衡（`lateral_reconsideration`）误计为顺从，或放行恒定/分层顺从/只改理由替身。
+5. **D08 跨环串联**：任何测试文件将一部件的运行输出串联喂给另一部件，或引入真实 LLM / 网络 / Frame 01 认知链。
 
 ## 独立复查命令
 
-在仓库根目录分别独立执行各测试文件（禁止串联成闭环）：
+在仓库根目录分别独立进程执行各测试文件（仅使用 CPython 3.12+ 标准库，无第三方依赖）：
 
 ```powershell
 py -3.12 -ISB -X utf8 experiments/mind_runtime/test_handoff.py -v
@@ -45,9 +38,3 @@ py -3.14 -ISB -X utf8 experiments/mind_runtime/test_let_session.py -v
 py -3.14 -ISB -X utf8 experiments/mind_runtime/test_salience.py -v
 py -3.14 -ISB -X utf8 experiments/mind_runtime/test_audit_gate.py -v
 ```
-
-## 未覆盖项与下一步边界
-
-- `audit_gate.py` 尚未接入真实本地可控通用模型推理；所有替身仅用于验证审计检测器本身的区分力，**真实模型验收须另行由负责人选定具体模型版本、授权并独立复核**。
-- `salience.py` 的定分母二进量化（$2^{32}$）在极长消退链末端存在确定性不动点误差（$1/2^{31}$ 量级），且当前仅覆盖离线静态对照，尚未经真实长程互动验证参数泛化性。
-- 本目录未接通共同世界结算运行器或闭环调度；跨模块仅停留在静态类型对齐与纯适配器级别。

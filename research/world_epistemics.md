@@ -1,79 +1,74 @@
-# 共享世界中的多方知情矩阵、并发裁定与保守因果视界
+# 共享世界中的证据接触账本、双向许可裁定与 fail-closed 保守因果视界
 
-[主线工作地图](../docs/README.md) · [研究索引](README.md) · [现行架构总纲](../docs/architecture.md) · [有效决策](../docs/decisions/index.md) · [独立检查](../experiments/world_epistemics/README.md)
+[主线工作地图](../docs/README.md) · [研究索引](README.md) · [现行架构总纲](../docs/architecture.md) · [有效决策](../docs/decisions/index.md) · [经历边沿对照 #57](experience_edges.md) · [独立检查](../experiments/world_epistemics/README.md)
 
-> **证据口径声明**：本文严格区分三类内容——（1）已核实书目与标准定义的**文献引用**（未复现原论文实验或完整形式化证明）；（2）面向本仓库设计边界（[D06–D12](../docs/decisions/index.md)）的**工程推导与适用条件**；（3）基于纯 CPython 标准库与匿名合成夹具的**离线复现**（[epistemic_matrix.py](../experiments/world_epistemics/epistemic_matrix.py)、[horizon.py](../experiments/world_epistemics/horizon.py)、[test_world_epistemics.py](../experiments/world_epistemics/test_world_epistemics.py)）。**行为一致或测试通过不证明主体接续或主观体验，本文也不授予启动闭环或接入身份的权限。**
+> **证据口径声明**：本文严格区分三类内容——（1）已核实书目与标准定义的**文献引用**（未复现原论文实验或完整形式化证明）；（2）面向本仓库设计边界（[D06–D12](../docs/decisions/index.md)）并与 [经历边沿对照 #57](experience_edges.md) 互相对照的**第一性原理工程推导**；（3）基于纯 CPython 标准库与严格 D08 独立匿名合成夹具的**离线复现**（[epistemic_matrix.py](../experiments/world_epistemics/epistemic_matrix.py)、[horizon.py](../experiments/world_epistemics/horizon.py)、[test_world_epistemics.py](../experiments/world_epistemics/test_world_epistemics.py)）。**行为一致或测试通过不证明主体接续或主观体验，本文也不授予启动闭环或接入身份的权限。**
 
-## 要解决什么问题，哪些反例会推翻朴素做法
+## 要解决什么问题，哪些反例推翻了朴素做法
 
-[主线工作地图](../docs/README.md) 中的 **D1**、[多方事实对照 W1–W7](../docs/continuity/world-cases.md)、[显式复议 R1–R8](../docs/continuity/reconsideration.md) 与 [睡眠夜间溢水反例](b02/sleep.md) 共同指向同一类结构性错误：**把「世界客观发生了什么」、「某一方何时有原件可知」、「某一方愿不愿意并给出了本次有效许可」以及「何时可以跳过无人观察的时间段」混为一谈。**
+[主线工作地图](../docs/README.md) 的 **D1**、[多方事实对照 W1–W7](../docs/continuity/world-cases.md)、[显式复议 R1–R8](../docs/continuity/reconsideration.md)、[睡眠夜间溢水反例](b02/sleep.md) 与 [经历边沿对照 #57](experience_edges.md) 共同暴露了共享世界设计中最容易越界的三类根本缺陷：
 
-三个最小纸面反例足以击穿朴素实现：
+1. **世界越权替个体决定“相信什么”**：若把直接感官观察与已读他人消息混成单一 `known` 值，并用时间戳或 `event_id` 字典序裁出唯一胜者，就会发生两重越界——（a）本人亲眼看见 `wood=0`，随后读到他人声称 `wood=10` 的消息，旧账本竟让传闻覆盖了亲见；（b）同拍读到甲说 `wood=1`、丙说 `wood=0` 两条矛盾消息，调换两条记录的 `event_id` 竟会直接反转系统宣称的“已知值”。这正违背 [experience_edges.md 第一节](experience_edges.md#一听到三次就是三份证据吗) 的核心结论：设施只核对每条陈述的原件与派生，原件可以多个、未知或互相矛盾，**是否采信只能留给本人**。
+2. **单方许可强塞实物交付**：旧版只核验交方（乙）许可就把木料记入接方（甲）名下，跳过接方发令与独立接收许可。这违背 [现行架构总纲](../docs/architecture.md)「涉及双方的交付须分别核对有效许可」与 [D07](../docs/decisions/index.md)：交方愿意给果子、接方沉默或只许可收木料时，既不能入账，也不能静默消耗交方许可。
+3. **默认覆盖完整与空清单放行跳拍**：若时间跳拍优化默认 `coverage_complete=True` 或允许空来源 `sources=()` 直接跳拍，就暗中假设“未出现在来源表里的远方未发令个体（如船夫丙）不会发生变化”。这与 [sleep.md](b02/sleep.md) 的夜间溢水/无人观察独立排水装置反例、以及 [experience_edges.md 第四节](experience_edges.md#四两人都在想事谁先算完谁先看信)「已确认的空清单才允许空输入」直接矛盾。
 
-1. **六段原件混同反例（D1 / R3）**：甲向乙借木料，乙未交货。若只留单一布尔或文本状态，就无法区分「甲说过但未送达」「已进乙收件箱但乙未读」「乙昨日口头愿意但未给今日许可」「给了许可但木料仍在背包」「木料在交付前已受潮损毁」。把缺失原件默认填成 `False` 或 `0`，会把「未知」伪装成「明确否定」；把世界超支事实或未读收件箱当成本人已知，会在提醒或决策依据里偷泄秘密（W4、R3）。
-2. **容器顺序与漏记沉默者反例（W1–W3、W7）**：桥孔空且横梁抬起，甲放梁与丙进船同刻到达；若按输入列表遍历先后结算，交换容器顺序就会改写世界历史（W1）。若审核只读日志中出现过的实体，删去自行取消后租船的丁（W3）或从未相遇的戊（W7），以及拆屋后同时保留完整旧屋与拆出木料（W7），局部通过率仍会报「全对」。
-3. **夜间先溢水 vs 检查后溢水反例（`sleep.md`）**：乙睡前在漏点下放接水盆，天亮时两种情形下木料都已浸湿、乙尚未检查且都答「我再想想」。仅改变溢水发生在甲天亮前检查之前还是之后，甲看到的干湿与夜里是否还能另订木料就截然不同。若去掉甲、改为木料浸湿即触发的独立排水装置，或换成 S3 会在备用热源关闭前耗尽的保暖装备，**「等有人来看 / 等天亮再算」的朴素懒计算都会直接破坏历史因果**。
-
-## 文献依据与本仓库设计对应
+## 文献依据与第一性原理重构
 
 以下引用均核实了原始作者、期刊/出版社、卷期页码或 ISBN 及 DOI，用以锚定工程抽象的理论来源与适用边界，而非宣称对原论文作经验复现。
 
-### 1. 多主体认知逻辑：客观全局状态 vs 个体局部状态（D1、W4、R3）
+### 1. 从 S5 认知逻辑到非裁决式“证据接触账本”（D1、W4、R3、#57）
 
-- **文献依据**：Fagin, Halpern, Moses 与 Vardi（1995）在 *Reasoning About Knowledge* 中用**解释系统（Interpreted Systems）**把一次运行在时刻 $m$ 的全局状态 $r(m) = (s_e, s_1, \dots, s_n)$ 与个体 $i$ 的局部状态 $r_i(m)$ 显式分开：个体 $i$ 的知识算子 $K_i \varphi$ 由局部状态不可区分关系 $r \sim_i r'$ 刻画，而非直接读取环境状态 $s_e$ 或他人局部状态 $s_j$。[1]
-- **工程推导与修正边界**：标准 S5 认知逻辑附带「真理性公理（$K_i \varphi \to \varphi$）」与「逻辑全知」假设，**不能原样照搬到社会交互中**。在创世计划里（[总纲](../docs/architecture.md)、[D07](../docs/decisions/index.md)）：
-  - 直接感官读数（`sensory_read`）与本人观测到的执行回执（`receipt_read`）提供局部事实原件；
-  - 读到他人消息（`message_read`）只证明「本人在该时刻读到了某 `msg_id` 的主张」，**既不自动等于客观世界为真，也不等于本人同意或授予许可**。
-  - 因此 [epistemic_matrix.py](../experiments/world_epistemics/epistemic_matrix.py) 采用显式禁止布尔强转的 `UNKNOWN` 哨兵（`bool(UNKNOWN)` 抛 `TypeError`），`knowledge_at(events, entity, tick, fact_key)` 仅扫描 `event.tick <= tick` 且已通过 `Spoken -> Delivered -> Read` 因果链检验、且未因重复 `msg_id` 被隔离的原件，永远不读 `WorldFactEvent`、不读未读 `MessageDelivered`、不向过去反填；同时用 `commitment_stages_at` 将 D1 的六段原件（`spoken`、`delivered`、`read_by_recipient`、`matter_stance`、`fresh_permit`、`physical_transfer`）拆列，防倒签许可（要求 `at_tick >= permit.tick`）、隔离重复 `permit_id`、强制校验 `resource_id` 与按 `(revision, tick, event_id)` 排序的表态，无原件的格子一律保持 `UNKNOWN`（渲染为空白）。
+- **文献依据**：Fagin, Halpern, Moses 与 Vardi（1995）在 *Reasoning About Knowledge* 中以**解释系统（Interpreted Systems）**把全局状态 $r(m) = (s_e, s_1, \dots, s_n)$ 与个体局部状态 $r_i(m)$ 严格分离，刻画为何环境事实 $s_e$ 或他方状态 $s_j$ 不能直接构成个体 $i$ 的局部可知内容。[1]
+- **为何必须突破 S5 真理性公理并改为证据接触账本**：经典 S5 逻辑满足 $K_i \varphi \to \varphi$，只适合描述无误差的直接局部状态观测，**不能把读到他人消息直接升级为客观事实**。结合 [experience_edges.md](experience_edges.md#一听到三次就是三份证据吗) 引用的逐陈述来源追溯原则，[epistemic_matrix.py](../experiments/world_epistemics/epistemic_matrix.py) 的 `evidence_at`（别名 `knowledge_at`）将系统 W/S 的职责严格收敛为**非裁决式接触账本（`EpistemicExposure`）**：
+  - 严格分栏保留 `direct_observations`（本人亲眼所见）、`personal_receipts`（本人亲历回执）与 `received_claims`（本人已读的全部外来消息主张，逐条携带 `speaker`、`msg_id`、`sent_tick`、`delivered_tick`、`read_tick`、`claim_value`、`origin_provenance`）。
+  - `exposure_status` 只输出结构化接触态：`no_exposure`、`direct_uncontested`、`claims_only_unverified`（哪怕多名说话人一致，只要没有直接亲历，`consensus_value` 一律为 `UNKNOWN`）、`conflicting_evidence`（多条消息互相矛盾，或消息与直接观察冲突时，`consensus_value` 一律为 `UNKNOWN`，`latest_direct_value` 仍完整保留亲见而不被传闻覆写）。
+  - 规范排序严格把语义原件字段（`read_tick`、`delivered_tick`、`sent_tick`、`speaker`、`msg_id`、`claim_value`、`origin_provenance`）置于 `event_id` 之前，确保调换同拍两条矛盾消息的 `event_id` **零反转、零裁决**。
+  - 同时，`commitment_stages_at` 保持 D1 六段原件分离（`spoken`、`delivered`、`read_by_recipient`、`matter_stance`、`fresh_permit`、`physical_transfer`），防倒签许可（要求 `at_tick >= permit.tick`）、隔离重复 `msg_id`/`permit_id`、强制校验 `resource_id` 与按 `(revision, tick, event_id)` 排序的表态。
 
-### 2. 因果偏序、并发冲突与确定性全序扩展（W1–W6）
+### 2. 因果偏序、双向许可交付与跨簇改名不变性（W1–W6、#57 第三节）
 
-- **文献依据**：Lamport（1978）在 *Time, Clocks, and the Ordering of Events in a Distributed System* 中定义了严格的「先于发生（happened-before, $\to$）」偏序关系，区分确有因果先后的事件（$a \to b$）与无因果链相连的并发事件（$a \parallel b$），并指出将偏序扩展为全序（$\Rightarrow$）需要显式的平手打破规则（tie-breaker）。[2]
-- **工程推导与修正边界**：
-  - 在 [horizon.py](../experiments/world_epistemics/horizon.py) 的 `resolve_bridge_slot` 中，**真实因果先后（W2、W5）严格优先于仲裁规则**：船已入孔再落梁、梁已落下再进船、先撤回许可再尝试发货，都由当下实态复核直接裁定，不受实体编号或 `TieRule` 影响。
-  - 仅对同刻、前提均成立的互斥候选集（不仅涵盖 W1 的桥孔放梁/进船冲突，也涵盖 Phase-2 的同船竞租、同库存/同许可并发转移与同许可并发过闸），在规范排序（消除容器顺序与实体名称字典序偏置）后统一交由显式 `TieRule` 选出胜方，并严格校验 `permit.action` 与扣减 `remaining_qty`；针对 Lamport 原文用固定进程编号（$P_i < P_j$）打破平手可能引入长期偏斜的局限，额外提供 `round_robin_by_tick` 与 `deterministic_hash` 模式，同时把完整仲裁依据写入仅供审核者查看的 `audit_log`，而在当事人可见的 `EntityOutcome` 中隐藏对手身份（W4）。
-  - 对重试与迟到回执（W5），采用 `(actor, op_id)` 幂等键配合无分隔符碰撞的规范 JSON 载荷指纹核对：同号同载荷仅查询原态（未决仍保持 `pending_unknown`），同号异载荷报 `op_id_conflict`，避免重复交付或重复扣费。
+- **文献依据**：Lamport（1978）定义了分布式事件「先于发生（happened-before, $\to$）」偏序关系与并发事件（$a \parallel b$），并指出将偏序扩展为全序需要显式确定性的平手打破规则。[2]
+- **第一性原理重构**：
+  - **双向独立许可（Problem 4A）**：[horizon.py](../experiments/world_epistemics/horizon.py) 的 `resolve_bridge_slot` 彻底移除单方 `transfer_resource`，改为交方 `transfer_give`（绑交方自己的 `PermitRecord(..., action="transfer_give", counterparty=receiver)`）与接方 `transfer_receive`（绑接方自己的 `PermitRecord(..., action="transfer_receive", counterparty=giver)`）双端匹配。接方未发令、许可失效或对象/品种/数量不符时，返回 `blocked_missing_counterparty_permit` 或 `blocked_counterparty_mismatch`，**双方库存与未成交方许可余量全部原封不动**。
+  - **全阶段 `TieRule` 与延迟入账**：不仅桥孔冲突（W1），同船竞租（Phase 2B）、共享许可过闸（Phase 2C）与双向交付争用簇（Phase 2D）全部经显式 `TieRule` 仲裁；Phase 2D 将收款暂存 `incoming_credits`，待全部簇仲裁结束后统一入账，保证同拍转出严格只消耗拍初库存，消除上游改名（`e_b` vs `e_0`）导致的跨簇偏置。
+  - **撤回与幂等（W5 / #57 第三节）**：与 [experience_edges.md 第三节](experience_edges.md#三本人喊停时哪一步还来得及撤) 对齐，区分发令呈交、核验结算、撤回生效顺序与不可逆已付代价；`(actor, op_id)` 采用无分隔符碰撞的规范 JSON 载荷指纹，同号同内容仅查询（未决保持 `pending_unknown`），同号异内容报 `op_id_conflict`。
 
-### 3. 保守并行离散事件仿真（PDES）vs 乐观回滚：为何创世计划必须选择保守视界
+### 3. 保守并行离散事件仿真（PDES）与 fail-closed 覆盖证书（`world-cases.md`、`sleep.md`、#57 第四节）
 
-- **文献依据**：并行离散事件仿真存在两条经典同步路线：
-  - **保守路线（Conservative PDES / CMB）**：Chandy 与 Misra（1979）[3]、Misra（1986）[4] 以及 Fujimoto（1990）[5] 系统论述了保守同步与**前瞻界（lookahead）**：一个逻辑进程只有在确认所有可能向其发来更早时间戳事件的上游通道均已给出不早于 $T$ 的下界后，才能安全推进到 $T$，从而严格保证不出现局部因果违背（local causality constraint）。
-  - **乐观路线（Optimistic PDES / Time Warp）**：Jefferson（1985）的 *Virtual Time* 允许进程先行推进，若事后收到更早的迟到事件（straggler），则通过状态回滚与反消息（anti-message）撤销已执行的历史。[6]
-- **为什么创世计划不能用乐观回滚，而必须采用保守视界**：
-  - 按 [D06](../docs/decisions/index.md) 与 [多方对照](../docs/continuity/world-cases.md)，**世界只保留一条活动历史，不得靠回滚经历或重发来猜结果**。在 [sleep.md](b02/sleep.md) 的夜间溢水反例中，若系统乐观跳过溢水时刻并让甲在天亮前看到了错误的木料状态、据此作出（或错过）另订木料的选择，事后再用反消息「抹掉」甲的经历，直接违背历史唯一性与主体连续性边界。
-  - 因此 [horizon.py](../experiments/world_epistemics/horizon.py) 的 `safe_skip_until(now_tick, target_tick, causal_sources, coverage_complete=...)` 严格实现保守因果视界：
-    1. 先检查是否存在任何**已逾期因果源**（`earliest_tick <= now_tick`）——哪怕处于零跨度或不确定性回退场景，也必须先在 `now_tick` 截停处理，绝不越过逾期源推进到 `now_tick + 1`；
-    2. 若 `coverage_complete=False`（来源名册未闭合）→ 拒绝跳过，退回逐拍（`now_tick + 1`）；
-    3. 若任一来源 `scope_id is None` 或空白（连影响范围都不明）→ 拒绝局部圈定风险，全局退回逐拍；
-    4. 若任一来源 `earliest_tick is None`（例如耗尽速率受夜间未知因素影响）→ 即使其他源都有更晚的已知下界，也因该源可能在 `now_tick + 1` 生效而立即退回逐拍；
-    5. 仅当全部来源（含 `requires_observer=False` 的环境溢水、独立排水装置、S3 内部耗尽、在途消息、许可到期、待生效撤回）均已覆盖且均有界，才允许推进到 $\min(\text{target\_tick}, \min_s \text{earliest\_tick}(s))$，绝不越过任何更早的因果边界。
+- **文献依据**：Chandy 与 Misra（1979）[3]、Misra（1986）[4] 及 Fujimoto（1990）[5] 建立的**保守前瞻界（conservative lookahead）**要求在推进时间前证实所有可能影响未来状态的上游通道均已给出下界；与之相对，Jefferson（1985）的 *Virtual Time* / Time Warp 依赖事后回滚与反消息消除迟到事件（straggler）。[6]
+- **为何禁止乐观回滚且必须 fail-closed 认证覆盖**：
+  - 按 [D06](../docs/decisions/index.md) 与 [sleep.md](b02/sleep.md)，世界只有一条活动历史，不得靠回滚经历或抹去甲盘前见过的干湿木料来事后修补。
+  - 进一步呼应 [experience_edges.md 第四节](experience_edges.md#四两人都在想事谁先算完谁先看信)「已确认的空清单才允许空输入」，[horizon.py](../experiments/world_epistemics/horizon.py) 彻底移除 `coverage_complete=True` 默认值，要求 `safe_skip_until` 接收显式 **`HorizonCoverageCertificate`**（权威全员名册 `world_roster`、本次已覆盖集合 `covered_entities`、`environment_clocks_covered`、`in_flight_channels_covered`、以及默认 `False` 的 `zero_pending_sources_attested`）：
+    1. 任何**已逾期因果源**（`earliest_tick <= now_tick`）最先在 `now_tick` 截停；
+    2. 未交证书、名册为空、任一远方沉默未发令个体不在 `covered_entities`、环境时钟或传输通道未覆盖、或空来源 `sources=()` 未显式证实 `zero_pending_sources_attested=True`，一律 fail-closed 退回逐拍；
+    3. 任一源范围不明（`scope_id` 为 `None` 或空白）或最早时刻不明（`earliest_tick is None`），同样全局退回逐拍；
+    4. 仅当全部来源（含无人观察的环境溢水、独立排水装置、S3 内部装备耗尽、在途消息、许可到期与待生效撤回）均已覆盖、已证实、有范围且有界时，才推进至 $\min(\text{target\_tick}, \min_s \text{earliest\_tick}(s))$。
 
 ## 离线复现结果与开销对照（保守视界 vs 逐拍参照）
 
-全部 44 项独立匿名合成测试已在 Windows x64 的 `CPython 3.12.10` 与 `CPython 3.14.3` 上通过（详见 [实验说明与复查命令](../experiments/world_epistemics/README.md)）。其中，`compare_horizon_vs_tick_by_tick` 以保守条件 `horizon_steps < span` 且 `horizon_source_checks < span` 且全程无退回作为 `saves_work=True` 的判定门限，对「跳过优化是否真的省工」（[world-cases.md](../docs/continuity/world-cases.md#怎样比较优化方案)、[sleep.md](b02/sleep.md#这会怎样影响工程取舍)）的全部实测结果均由单元测试直接断言复现：
+全部 45 项严格 D08 独立匿名合成测试已在 Windows x64 的 `CPython 3.12.10` 与 `CPython 3.14.3` 上通过（详见 [实验说明与复查命令](../experiments/world_epistemics/README.md)）。`compare_horizon_vs_tick_by_tick` 以保守条件 `horizon_steps < span` 且 `horizon_source_checks < span` 且全程无退回判定 `saves_work=True`，以下全部数字均由单元测试直接断言复现：
 
-| 对照场景 | 时间跨度 | 逐拍参照步数 | 保守视界停靠数 | 保守视界源检查数 | 观察一致性 | 工程结论（是否应启用跳过） |
-| --- | ---: | ---: | ---: | ---: | --- | --- |
-| 夜间先溢水 `Basin(30, 50, 80)` | 80 拍 | 81 | 4（0, 30, 50, 80） | 3 | 甲见湿、天亮湿（与逐拍一致） | 省工且无因果偏差 |
-| 检查后才溢水 `Basin(65, 50, 80)` | 80 拍 | 81 | 4（0, 50, 65, 80） | 3 | 甲见干、天亮湿（与逐拍一致；天亮懒算在此失败） | 省工且保住甲的盘前依据 |
-| 无人观察独立排水（溢水 t=42，无甲） | 80 拍 | 81 | 3（0, 42, 80） | 2 | 排水在 t=42 触发（天亮懒算错推至 t=80） | 证明无观察者仍按时生效 |
-| 稀疏单源 `Sparse100`（源在 t=120） | 100 拍 | 100 | 1 | 1 | 跳过至 t=100，无多余唤醒 | 显著省工（`saves_work=True`） |
-| 双事件 `Mid2of80`（t=30, 50） | 80 拍 | 80 | 3 | 3 | 准确停靠 t=30, 50, 80 | 显著省工（`saves_work=True`） |
-| 密集每拍触发 `Dense10`（10 源分落 t=1..10） | 10 拍 | 10 | 10 | **55** | 与逐拍一致 | **不省工**（`saves_work=False`），线性扫边界比逐拍更贵，应保留简单逐拍或改用最小堆索引 |
-| 含未知边界 `Unk20`（1 未知源 + 1 已知源在 t=15） | 20 拍 | 20 | 20（全程退回；t=15 优先截停并退休逾期源） | **36** | 与逐拍一致 | **不省工**（`saves_work=False`），存在未知界时应直接停用跳过探测、回到逐拍直至下界恢复 |
-| 源数过重 `Heavy12`（12 源跨 10 拍，停 2 次） | 10 拍 | 10 | 2 | **23** | 与逐拍一致 | **不省工**（`saves_work=False`），尽管停靠数 `2 < 10`，但边界检查数 `23 >= 10` 超过逐拍步数 |
+| 对照场景 | 覆盖证书 | 跨度 | 逐拍步数 | 视界停靠数 | 视界源检查数 | 工程结论 |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| 夜间先溢水 `Basin(30, 50, 80)` | 全员覆盖（含下游丙） | 80 拍 | 81 | 4（0, 30, 50, 80） | 3 | 甲见湿、天亮湿，省工且无因果偏差 |
+| 检查后才溢水 `Basin(65, 50, 80)` | 全员覆盖（含下游丙） | 80 拍 | 81 | 4（0, 50, 65, 80） | 3 | 甲见干、天亮湿（天亮懒算在此失败） |
+| 夜间溢水（漏覆盖下游丙） | 缺 `e_c_downstream` | 80 拍 | 81 | **81（全程退回）** | 80 | **拒绝跳拍**，暴露未覆盖沉默个体 |
+| 无人观察独立排水（溢水 t=42，无甲） | 全员覆盖 | 80 拍 | 81 | 3（0, 42, 80） | 2 | 排水准时在 t=42 触发（懒算错推至 t=80） |
+| 稀疏单源 `Sparse100`（源在 t=120） | `zero_pending=False` | 100 拍 | 100 | 1 | 1 | 显著省工（`saves_work=True`） |
+| 双事件 `Mid2of80`（t=30, 50） | `zero_pending=True` | 80 拍 | 80 | 3 | 3 | 显著省工（`saves_work=True`） |
+| 双事件 `Mid2of80`（未证实零待定） | `zero_pending=False` | 80 拍 | 80 | 32（t=50 后退回） | 3 | **不省工**（空清单未证实即停止跳拍） |
+| 密集每拍触发 `Dense10`（10 源 t=1..10） | `zero_pending=True` | 10 拍 | 10 | 10 | **55** | **不省工**（线性扫边界比逐拍更贵） |
+| 含未知边界 `Unk20`（1 未知 + 1 在 t=15） | `zero_pending=True` | 20 拍 | 20 | 20（t=15 退休逾期源） | **36** | **不省工**（退回逐拍且边界轮询增耗） |
+| 源数过重 `Heavy12`（12 源跨 10 拍） | `zero_pending=True` | 10 拍 | 10 | 2 | **23** | **不省工**（检查数 `23 >= 10`） |
 
-**与更简单方案的对照**：当事件稀疏且来源数较少或可用优先队列维护静态定时源时，保守视界能把 80–100 拍压到 1–4 次停靠；但在高密度并发窗口或存在未知边界源时，每拍重复扫描全部源边界反而引入额外 $O(N)$ 检查开销。因此保守视界只能作为**有严格退回门限的可选加速层**，而不能取代逐事件核对作为正确性参照。
+**与更简单方案的对照**：当事件稀疏且能独立签发完备覆盖证书时，保守视界将 80–100 拍压至 1–4 次停靠；一旦漏覆盖任何个体、空清单未证实零待定源、存在未知下界或源数密集导致 `horizon_source_checks >= span`，应直接停用跳拍探测并退回简单逐拍参照。
 
 ## 仍无法排除的解释与撤回条件
 
-1. **主体接续仍未证明（`continuity_unproven`）**：即使 W1–W7、R1–R8、六段原件与独立名册守恒全部通过，一个持有完整旧档、唯一发令权与合法 `Permit` 的接替程序仍可交出逐字节相同的通过记录（[subject.md](../docs/continuity/subject.md)、R8、S5）。因此 [epistemic_matrix.py](../experiments/world_epistemics/epistemic_matrix.py) 与 [horizon.py](../experiments/world_epistemics/horizon.py) 在 `continuity_proven` 缺失或被遮蔽时显式输出 `continuity_unproven` 并拒绝代签——这只是诚实暴露缺口，**不等于找到了识别原决定者的充分判据**。
-2. **认知与动机的边界**：`reconsideration_step` 只保证复议机会的显式归属、去重、避险让路与事实不篡改；它不解释乙为什么在乎屋顶、何时愿意重新同意，也不能替代尚未接入的本人推理过程（[C3/C4 缺口](../docs/README.md)）。
-3. **有限合成场景与开放世界差距**：当前 `audit_roster_and_objects` 与 `safe_skip_until` 依赖出题者或调度器事先提供完整的独立名册与完整因果源集合。在开放世界里如何防止「漏注册一个新建的因果源」本身就需要单独的注册表不变式与静态检查，有限纸例无法自动外推为全覆盖证明。
-4. **撤回条件**：若后续在真实世界内核集成中出现以下任一情形，应撤回或重写对应部件：
-   - 出现任何未被 `CausalSource` 覆盖却能提前改变可见状态的隐式耦合；
-   - `EntityOutcome` 在扩展动作类型后重新泄露他方私有信息或把物理受阻混写成个人拒绝；
-   - 实际负载中绝大多数窗口因动态边界频繁退回，导致边界追踪净成本持续高于简单逐拍参照。
+1. **主体接续仍未证明（`continuity_unproven`）**：即使证据接触账本、双向许可、独立名册守恒与保守视界全部通过，持有完整档案与合法许可的接替者仍可交出逐字节相同的通过记录（[subject.md](../docs/continuity/subject.md)、R8、S5）。所有入口对 `continuity_proven` 均采 fail-closed 默认 `None` 并在遮蔽时输出 `continuity_unproven`——这只是诚实暴露缺口，不构成主体同一性的证明。
+2. **心智权衡尚未接入**：`evidence_at` 把互相矛盾的消息和亲见原封不动交给个体，不替代心智层（系统 C）评估可信度、处理同源转述（#57）或形成个人关切（[C3/C4](../docs/README.md)）；`reconsideration_step` 永不自铸许可（`permit_granted=False`），只将复议机会与 `execution_eligible` 交还调用边界。
+3. **覆盖证书本身的生成责任**：`HorizonCoverageCertificate` 消除了接口层的 fail-open 漏洞，但开放世界里如何通过静态注册表不变式防止调度器遗漏新建因果源，仍需在未来世界内核集成阶段另行验证。
+4. **撤回条件**：若后续集成中出现（a）未注册隐式耦合先于视界改变可见状态、（b）双向交付在扩展新动作时重新引入单方强塞或改名偏置、（c）`EntityOutcome` 泄露隐藏对手身份、或（d）目标负载下边界追踪净成本持续高于逐拍参照，应撤回相应优化并退回逐事件参照。
 
 ## Sources
 

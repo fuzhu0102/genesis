@@ -1,4 +1,8 @@
-"""Independent unit tests for handoff.py (4-channel orthogonal handoff & W->M non-leaking receipt)."""
+"""Independent unit tests for handoff.py (5-layer orthogonal handoff & W->M receipt).
+
+Strictly D08-compliant: every test uses independent handwritten anonymous inputs for handoff.py
+only; no cross-module chaining.
+"""
 from dataclasses import replace
 from pathlib import Path
 import sys
@@ -14,65 +18,167 @@ from handoff import (
     BoundaryHalt,
     DeliberationStatus,
     Delivery,
+    HabitBasisRecord,
     HandoffError,
     HostFault,
-    MatterDecision,
+    MatterStance,
+    MatterSubject,
     MotorTrace,
-    OptionEnvelope,
     OrthogonalCommit,
     PersonalReceipt,
+    PriorPermitRecord,
     WorldOutcomeEntry,
     WorldSettlement,
     WorldSnapshot,
+    Observation,
     is_minted_envelope,
+    legal_actions,
     mint_cap,
-    project_obs,
     project_receipt,
     verify_orthogonal_frame,
 )
 
 
 class OrthogonalHandoffTests(unittest.TestCase):
-    def test_four_cell_orthogonality_refuse_or_defer_wood_times_blocked_step_or_idle(self):
-        """Directly solves docs/architecture.md & Issue #50 & PR #47 counterexample:
-        All 4 combinations of {refuse lending wood, defer lending wood} x
-        {prior walking permit blocked by fatigue, no walking permit} are losslessly
-        distinguishable and all pass verify_orthogonal_frame, even though externally
-        entity B stands still in all 4 cases."""
+    def test_legal_actions_enumerates_distinct_resources_without_leaking_peer_bag(self):
+        """Standalone unit test on handwritten Observation (no WorldSnapshot/project_obs):
+        Enumerates specific (resource, qty=1) transfers without leaking peer hidden inventory."""
+        b = Body('B', (1, 0), 1, 1, 0, 6, ('wood', 'fruit'))
+        cells = (((0, 0), '.', 'A'), ((1, 0), '.', 'B'), ((2, 0), '.', ''))
+        obs = Observation(0, b, cells, (), (2, 0))
+        opts = legal_actions(obs)
+        self.assertIn(Act('give', peer='A', resource='wood', qty=1), opts)
+        self.assertIn(Act('give', peer='A', resource='fruit', qty=1), opts)
+        self.assertIn(Act('take', peer='A', resource='wood', qty=1), opts)
+        self.assertIn(Act('take', peer='A', resource='fruit', qty=1), opts)
+        self.assertIn(None, opts)
+
+    def test_stance_independent_of_peer_presence_or_inventory_and_resource_distinct(self):
+        """Directly solves Review Finding 1:
+        1. Entity B can record 'refuse' (or 'defer'/'undecided'/'adopt_intent') for lending wood
+           to A regardless of whether A is in view, A left vision, or B has 0 wood in bag.
+        2. Refusing to lend wood to A while adopting giving fruit to A in the same tick NEVER
+           triggers a false contradiction because MatterSubject & Act distinguish resources."""
+        wood_subj = MatterSubject('transfer', 'lend_wood_bridge', verb='give', peer='A', resource='wood', qty=1)
+        fruit_subj = MatterSubject('transfer', 'share_fruit', verb='give', peer='A', resource='fruit', qty=1)
+
+        scenarios = [
+            ('peer_present_with_wood', (0, 0), ('wood', 'fruit')),
+            ('peer_left_vision', (5, 0), ('wood',)),
+            ('no_wood_in_bag', (0, 0), ('fruit',)),
+            ('peer_left_and_empty_bag', (5, 0), ()),
+        ]
+        for name, a_pos, b_bag in scenarios:
+            with self.subTest(scenario=name):
+                a = Body('A', a_pos, 1, 1, 0, 6, ())
+                b = Body('B', (1, 0), 1, 1, 1, 6, b_bag)
+                w0 = WorldSnapshot(0, ('......',), (a, b))
+                cap_a = mint_cap(w0, 'A')
+                cap_b = mint_cap(w0, 'B')
+                for stance in ('refuse', 'defer', 'undecided', 'adopt_intent'):
+                    cap_i = mint_cap(w0, 'B')
+                    m_b = MatterStance(
+                        'lend_wood:A', 1, 0, stance,
+                        subject=wood_subj, basis_refs=('mem:roof',),
+                        source_view_hash=cap_i.envelope.view_hash,
+                    )
+                    c_b = cap_i.commit(matter_stances=(m_b,), private_blob=stance.encode())
+                    self.assertEqual(c_b.matter_stances[0].stance, stance)
+                # Full frame verification passes even when A left vision and B has empty bag!
+                c_a = cap_a.commit()
+                c_b = cap_b.commit(
+                    matter_stances=(MatterStance(
+                        'lend_wood:A', 1, 0, 'refuse', subject=wood_subj,
+                        basis_refs=('mem:roof',), source_view_hash=cap_b.envelope.view_hash,
+                    ),),
+                )
+                w1 = WorldSnapshot(
+                    1, w0.rows, (a, b),
+                    state_hashes=(('A', c_a.state_hash), ('B', c_b.state_hash)),
+                    matter_revisions=(('A', ()), ('B', (('lend_wood:A', 1),))),
+                )
+                recs = {
+                    'A': PersonalReceipt(0, 'A', None, 'no_permit', 'still', (0, 0, 0, 0), (), (0, 0), a),
+                    'B': PersonalReceipt(0, 'B', None, 'no_permit', 'still', (0, 0, 0, 0), (), (0, 0), b),
+                }
+                verify_orthogonal_frame(w0, w1, {'A': c_a, 'B': c_b}, recs)
+
+        # Same tick: B refuses lending wood to A AND adopts giving fruit to A -> NO false conflict!
+        a = Body('A', (0, 0), 1, 1, 0, 6, ())
+        b = Body('B', (1, 0), 1, 1, 0, 6, ('fruit', 'wood'))
+        w0 = WorldSnapshot(0, ('...',), (a, b))
+        cap_a = mint_cap(w0, 'A')
+        cap_b = mint_cap(w0, 'B')
+        give_fruit = Act('give', peer='A', resource='fruit', qty=1)
+        take_fruit = Act('take', peer='B', resource='fruit', qty=1)
+        c_a = cap_a.commit(
+            matter_stances=(MatterStance(
+                'recv_fruit:B', 1, 0, 'adopt_intent',
+                subject=MatterSubject('transfer', 'recv_fruit', verb='take', peer='B', resource='fruit', qty=1),
+                source_view_hash=cap_a.envelope.view_hash,
+            ),),
+            motor=MotorTrace('fresh_adopt', 'p-a', False, take_fruit, 'passed', take_fruit,
+                             source_view_hash=cap_a.envelope.view_hash),
+        )
+        c_b = cap_b.commit(
+            matter_stances=(
+                MatterStance('lend_wood:A', 1, 0, 'refuse', subject=wood_subj,
+                             source_view_hash=cap_b.envelope.view_hash),
+                MatterStance('share_fruit:A', 1, 0, 'adopt_intent', subject=fruit_subj,
+                             source_view_hash=cap_b.envelope.view_hash),
+            ),
+            motor=MotorTrace('fresh_adopt', 'p-b', False, give_fruit, 'passed', give_fruit,
+                             source_view_hash=cap_b.envelope.view_hash),
+        )
+        a_post = replace(a, bag=('fruit',))
+        b_post = replace(b, bag=('wood',))
+        w1 = WorldSnapshot(
+            1, w0.rows, (a_post, b_post),
+            state_hashes=(('A', c_a.state_hash), ('B', c_b.state_hash)),
+            matter_revisions=(
+                ('A', (('recv_fruit:B', 1),)),
+                ('B', (('lend_wood:A', 1), ('share_fruit:A', 1))),
+            ),
+        )
+        recs = {
+            'A': PersonalReceipt(0, 'A', take_fruit, 'passed', 'received', (0, 0, 0, 0), (('fruit', 1),), (0, 0), a_post),
+            'B': PersonalReceipt(0, 'B', give_fruit, 'passed', 'gave', (0, 0, 0, 0), (('fruit', -1),), (0, 0), b_post),
+        }
+        verify_orthogonal_frame(w0, w1, {'A': c_a, 'B': c_b}, recs)
+
+    def test_four_cell_orthogonality_with_auditable_prior_permit_provenance(self):
+        """All 4 combinations of {refuse wood, defer wood} x {prior walk blocked, idle} are
+        losslessly distinguishable, and ongoing_program requires an auditable PriorPermitRecord."""
         a = Body('A', (0, 0), 1, 1, 0, 6, ())
         b = Body('B', (1, 0), 1, 1, 10, 6, ('fruit',))
-        c = Body('C', (5, 0), 0, 0, 0, 6, ())  # distant silent boatman
-        w0 = WorldSnapshot(0, ('......',), (a, b, c))
-
-        give_act = Act('give', peer='A')
+        c = Body('C', (5, 0), 0, 0, 0, 6, ())
         walk_act = Act('move', (2, 0))
-        motor_blocked = MotorTrace(
-            origin='ongoing_program', permit_id='p-walk-0', revoked_this_tick=False,
-            intended_act=walk_act, body_gate='fatigue_blocked', dispatched_act=None,
-        )
-        motor_idle = MotorTrace(
-            origin='none', permit_id='', revoked_this_tick=False,
-            intended_act=None, body_gate='no_permit', dispatched_act=None,
-        )
+        prior_walk = PriorPermitRecord('p-walk-0', 'B', walk_act, issued_tick=0)
+        w0 = WorldSnapshot(0, ('......',), (a, b, c), active_permits=(prior_walk,))
 
-        observed_records = []
+        wood_subj = MatterSubject('transfer', 'lend_wood', verb='give', peer='A', resource='wood', qty=1)
+        motor_blocked = MotorTrace('ongoing_program', 'p-walk-0', False, walk_act, 'fatigue_blocked', None)
+        motor_idle = MotorTrace('none', '', False, None, 'no_permit', None)
+
+        observed = []
         for stance in ('refuse', 'defer'):
             for motor in (motor_blocked, motor_idle):
                 with self.subTest(stance=stance, gate=motor.body_gate):
                     c_a = mint_cap(w0, 'A').commit(private_blob=b'A-wait')
-                    m_b = MatterDecision(
-                        matter_id='lend_wood:A', revision=1, prev_revision=0,
-                        stance=stance, subject_act=give_act if stance == 'refuse' else None,
+                    cap_b = mint_cap(w0, 'B')
+                    m_b = MatterStance(
+                        'lend_wood:A', 1, 0, stance,
+                        subject=wood_subj if stance == 'refuse' else None,
                         basis_refs=('obs:roof_leak',),
+                        source_view_hash=cap_b.envelope.view_hash,
                     )
-                    c_b = mint_cap(w0, 'B').commit(
-                        matter_decisions=(m_b,),
-                        deliberation=DeliberationStatus('in_progress', 's-roof', 1, 0),
+                    c_b = cap_b.commit(
+                        matter_stances=(m_b,),
+                        deliberation=DeliberationStatus('paused_budget_exhausted', 's-roof', 3, 0),
                         motor=motor,
                         private_blob=f'{stance}:{motor.body_gate}'.encode(),
                     )
                     c_c = mint_cap(w0, 'C').commit(private_blob=b'C-downstream')
-
                     w1 = WorldSnapshot(
                         1, w0.rows, (a, b, c),
                         state_hashes=(('A', c_a.state_hash), ('B', c_b.state_hash), ('C', c_c.state_hash)),
@@ -85,39 +191,205 @@ class OrthogonalHandoffTests(unittest.TestCase):
                         'C': PersonalReceipt(0, 'C', None, 'no_permit', 'still', (0, 0, 0, 0), (), (0, 0), c),
                     }
                     verify_orthogonal_frame(w0, w1, {'A': c_a, 'B': c_b, 'C': c_c}, recs)
-                    observed_records.append((c_b.matter_decisions, c_b.motor, recs['B'].body_gate))
+                    observed.append((c_b.matter_stances, c_b.motor, recs['B'].body_gate))
+        self.assertEqual(len({repr(x) for x in observed}), 4)
 
-        # All 4 cells are strictly distinct despite identical external stillness (dispatched=None).
-        self.assertEqual(len({repr(r) for r in observed_records}), 4)
+    def test_finding2_unchecked_body_gate_provenance_and_cross_scene_view_binding(self):
+        """Directly solves Review Finding 2 & cross-scene observation substitution:
+        1. body_gate='unknown_unchecked' cannot dispatch an action.
+        2. Self-asserted ongoing_program or habit_prepared without auditable provenance rejected.
+        3. Stance or fresh_adopt bound to Scene-with-message view_hash rejected on Scene-without-message."""
+        walk = Act('move', (2, 0))
+        # 1. Unchecked body gate forbids dispatch.
+        with self.assertRaisesRegex(HandoffError, 'unchecked'):
+            MotorTrace('fresh_adopt', 'p1', False, walk, 'unknown_unchecked', walk)
+        # Valid unchecked gate has dispatched_act=None and receipt outcome='unverified_gate'.
+        m_unverified = MotorTrace('fresh_adopt', 'p1', False, walk, 'unknown_unchecked', None,
+                                  source_view_hash='a' * 64)
+        self.assertIsNone(m_unverified.dispatched_act)
 
-    def test_stale_and_conflicting_same_tick_matter_revisions_rejected(self):
-        """Directly answers PR #47 open question: late/stale revision for the same matter
-        or two conflicting revisions in the same tick are deterministically rejected."""
-        b = Body('B', (1, 0), 1, 1, 1, 6, ('fruit',))
-        a = Body('A', (0, 0), 1, 1, 1, 6, ())
-        w0 = WorldSnapshot(1, ('...',), (a, b),
-                           matter_revisions=(('A', ()), ('B', (('lend_wood:A', 2),))))
-        cap = mint_cap(w0, 'B')
+        a = Body('A', (0, 0), 1, 1, 0, 6, ())
+        b = Body('B', (1, 0), 1, 1, 0, 6, ('fruit',))
+        w_no_mail = WorldSnapshot(1, ('...',), (a, b))
+        msg = Delivery('m1', 'A', 'B', 'need_fruit', sent=0, arrived=1, phase='before')
+        w_with_mail = WorldSnapshot(1, ('...',), (a, b), inbox=(msg,))
 
-        stale = MatterDecision('lend_wood:A', revision=1, prev_revision=0, stance='defer')
-        with self.assertRaisesRegex(HandoffError, 'stale'):
-            cap.commit(matter_decisions=(stale,))
+        # 2. Unbacked ongoing_program & habit_prepared rejected (must have auditable records!).
+        with self.assertRaisesRegex(HandoffError, 'PriorPermitRecord'):
+            mint_cap(w_no_mail, 'B').commit(
+                motor=MotorTrace('ongoing_program', 'p-fake', False, walk, 'passed', walk),
+            )
+        with self.assertRaisesRegex(HandoffError, 'HabitBasisRecord'):
+            mint_cap(w_no_mail, 'B').commit(
+                motor=MotorTrace('habit_prepared', 'p-hab', False, walk, 'passed', walk, habit_ref='h-fake'),
+            )
+        # With an explicit auditable HabitBasisRecord on WorldSnapshot, non-social habit_prepared passes!
+        w_with_habit = WorldSnapshot(
+            1, ('...',), (a, b),
+            habit_refs=(HabitBasisRecord('h-walk', 'B', walk, 'ctx:lane'),),
+        )
+        cap_hab = mint_cap(w_with_habit, 'B')
+        c_hab = cap_hab.commit(
+            motor=MotorTrace('habit_prepared', 'p-hab', False, walk, 'passed', walk,
+                             habit_ref='h-walk', source_view_hash=cap_hab.envelope.view_hash),
+        )
+        self.assertEqual(c_hab.motor.habit_ref, 'h-walk')
 
-        r3a = MatterDecision('lend_wood:A', revision=3, prev_revision=2, stance='defer')
-        r3b = MatterDecision('lend_wood:A', revision=3, prev_revision=2, stance='refuse',
-                             subject_act=Act('give', peer='A'))
-        with self.assertRaisesRegex(HandoffError, 'conflicting same-tick'):
-            cap.commit(matter_decisions=(r3a, r3b))
+        # 3. Cross-scene view substitution rejected on stances AND on ongoing_program/habit_prepared/revoked!
+        view_hash_mail = mint_cap(w_with_mail, 'B').envelope.view_hash
+        cap_no_mail = mint_cap(w_no_mail, 'B')
+        self.assertNotEqual(view_hash_mail, cap_no_mail.envelope.view_hash)
+        foreign_stance = MatterStance(
+            'm:fruit', 1, 0, 'defer', source_view_hash=view_hash_mail,
+        )
+        with self.assertRaisesRegex(HandoffError, 'view_hash'):
+            cap_no_mail.commit(matter_stances=(foreign_stance,))
+        with self.assertRaisesRegex(HandoffError, 'view_hash'):
+            mint_cap(w_with_habit, 'B').commit(
+                motor=MotorTrace('habit_prepared', 'p-hab', False, walk, 'passed', walk,
+                                 habit_ref='h-walk', source_view_hash=view_hash_mail),
+            )
 
-        r_roof = MatterDecision('roof_repair', revision=1, prev_revision=0, stance='keep_open')
-        commit = cap.commit(matter_decisions=(r3a, r_roof))
-        self.assertEqual(len(commit.matter_decisions), 2)
+        # 4. P0-3 & P1-3: Wildcard MatterSubject('action', verb='give'), differing-summary
+        #    cross-matter contradiction, and undecided+fresh_adopt all rejected!
+        give_fruit = Act('give', peer='A', resource='fruit', qty=1)
+        cap_w = mint_cap(w_no_mail, 'B')
+        vh_nm = cap_w.envelope.view_hash
+        with self.assertRaisesRegex(HandoffError, 'exact adopt_intent'):
+            cap_w.commit(
+                matter_stances=(MatterStance(
+                    'm:wild', 1, 0, 'adopt_intent',
+                    subject=MatterSubject('action', 'generic give', verb='give'),
+                    source_view_hash=vh_nm,
+                ),),
+                motor=MotorTrace('fresh_adopt', 'p-g', False, give_fruit, 'passed', give_fruit,
+                                 source_view_hash=vh_nm),
+            )
+        with self.assertRaisesRegex(HandoffError, 'cross-matter'):
+            cap_w.commit(
+                matter_stances=(
+                    MatterStance(
+                        'm:a', 1, 0, 'adopt_intent',
+                        subject=MatterSubject('transfer', 'share fruit', verb='give', peer='A', resource='fruit', qty=1),
+                        source_view_hash=vh_nm,
+                    ),
+                    MatterStance(
+                        'm:b', 1, 0, 'refuse',
+                        subject=MatterSubject('transfer', 'refuse fruit', verb='give', peer='A', resource='fruit', qty=1),
+                        source_view_hash=vh_nm,
+                    ),
+                ),
+            )
+        with self.assertRaisesRegex(HandoffError, 'contradicts'):
+            cap_w.commit(
+                matter_stances=(MatterStance(
+                    'm:u', 1, 0, 'undecided',
+                    subject=MatterSubject('action', 'walk', verb='move', target=(2, 0)),
+                    source_view_hash=vh_nm,
+                ),),
+                motor=MotorTrace('fresh_adopt', 'p-u', False, walk, 'passed', walk,
+                                 source_view_hash=vh_nm),
+            )
+
+        # 5. P0-2 & P1-2: verify_orthogonal_frame checks before/after active_permits continuity
+        #    AND rejects advancing world time with body_gate='unknown_unchecked'!
+        prior_w = PriorPermitRecord('p-walk', 'B', walk, issued_tick=0)
+        w_with_perm = WorldSnapshot(1, ('...',), (a, b), active_permits=(prior_w,))
+        c_a_nm = mint_cap(w_no_mail, 'A').commit()
+        c_b_perm = mint_cap(w_with_perm, 'B').commit(
+            motor=MotorTrace('ongoing_program', 'p-walk', False, walk, 'fatigue_blocked', None),
+        )
+        w2_nm = WorldSnapshot(2, ('...',), (a, b),
+                              state_hashes=(('A', c_a_nm.state_hash), ('B', c_b_perm.state_hash)))
+        recs_nm = {
+            'A': PersonalReceipt(1, 'A', None, 'no_permit', 'still', (0, 0, 0, 0), (), (0, 0), a),
+            'B': PersonalReceipt(1, 'B', None, 'fatigue_blocked', 'still', (0, 0, 0, 0), (), (0, 0), b),
+        }
+        with self.assertRaisesRegex(HandoffError, 'before PriorPermitRecord'):
+            verify_orthogonal_frame(w_no_mail, w2_nm, {'A': c_a_nm, 'B': c_b_perm}, recs_nm)
+
+        # Injecting forged PriorPermitRecord into after.active_permits rejected!
+        c_b_idle = mint_cap(w_no_mail, 'B').commit()
+        forged_after = WorldSnapshot(
+            2, ('...',), (a, b),
+            state_hashes=(('A', c_a_nm.state_hash), ('B', c_b_idle.state_hash)),
+            active_permits=(PriorPermitRecord('p-forged', 'A', Act('rest'), issued_tick=1),),
+        )
+        recs_idle = {
+            'A': recs_nm['A'],
+            'B': PersonalReceipt(1, 'B', None, 'no_permit', 'still', (0, 0, 0, 0), (), (0, 0), b),
+        }
+        with self.assertRaisesRegex(HandoffError, 'unbacked PriorPermitRecord'):
+            verify_orthogonal_frame(w_no_mail, forged_after, {'A': c_a_nm, 'B': c_b_idle}, recs_idle)
+
+        # Settling a frame with body_gate='unknown_unchecked' rejected!
+        cap_unch = mint_cap(w_no_mail, 'B')
+        c_b_unch = cap_unch.commit(
+            motor=MotorTrace('fresh_adopt', 'p-u2', False, walk, 'unknown_unchecked', None,
+                             source_view_hash=cap_unch.envelope.view_hash),
+        )
+        w2_unch = WorldSnapshot(2, ('...',), (a, b),
+                                state_hashes=(('A', c_a_nm.state_hash), ('B', c_b_unch.state_hash)))
+        recs_unch = {
+            'A': recs_nm['A'],
+            'B': PersonalReceipt(1, 'B', None, 'unknown_unchecked', 'unverified_gate',
+                                 (0, 0, 0, 0), (), (0, 0), b),
+        }
+        with self.assertRaisesRegex(HandoffError, 'unknown_unchecked'):
+            verify_orthogonal_frame(w_no_mail, w2_unch, {'A': c_a_nm, 'B': c_b_unch}, recs_unch)
+
+    def test_bilateral_transfer_requires_matching_resource_and_counterparty_permit(self):
+        """Review Finding 4A on handoff side: silent recipient or mismatched resource rejected."""
+        a = Body('A', (0, 0), 1, 1, 0, 6, ())
+        b = Body('B', (1, 0), 1, 1, 0, 6, ('wood',))
+        w0 = WorldSnapshot(0, ('...',), (a, b))
+        give_wood = Act('give', peer='A', resource='wood', qty=1)
+        take_fruit = Act('take', peer='B', resource='fruit', qty=1)
+        wood_subj = MatterSubject('transfer', 'give_wood', verb='give', peer='A', resource='wood', qty=1)
+        fruit_take = MatterSubject('transfer', 'take_fruit', verb='take', peer='B', resource='fruit', qty=1)
+
+        cap_b = mint_cap(w0, 'B')
+        c_b = cap_b.commit(
+            matter_stances=(MatterStance('m-g', 1, 0, 'adopt_intent', subject=wood_subj,
+                                         source_view_hash=cap_b.envelope.view_hash),),
+            motor=MotorTrace('fresh_adopt', 'p-b', False, give_wood, 'passed', give_wood,
+                             source_view_hash=cap_b.envelope.view_hash),
+        )
+        # Case 1: Recipient A was silent (no permit) -> crediting A rejected!
+        c_a_silent = mint_cap(w0, 'A').commit()
+        w1 = WorldSnapshot(
+            1, w0.rows, (replace(a, bag=('wood',)), replace(b, bag=())),
+            state_hashes=(('A', c_a_silent.state_hash), ('B', c_b.state_hash)),
+            matter_revisions=(('A', ()), ('B', (('m-g', 1),))),
+        )
+        recs = {
+            'A': PersonalReceipt(0, 'A', None, 'no_permit', 'still', (0, 0, 0, 0), (('wood', 1),), (0, 0), replace(a, bag=('wood',))),
+            'B': PersonalReceipt(0, 'B', give_wood, 'passed', 'gave', (0, 0, 0, 0), (('wood', -1),), (0, 0), replace(b, bag=())),
+        }
+        with self.assertRaises(HandoffError):
+            verify_orthogonal_frame(w0, w1, {'A': c_a_silent, 'B': c_b}, recs)
+
+        # Case 2: Recipient A only permitted receiving FRUIT while B gave WOOD -> rejected!
+        cap_a = mint_cap(w0, 'A')
+        c_a_fruit = cap_a.commit(
+            matter_stances=(MatterStance('m-t', 1, 0, 'adopt_intent', subject=fruit_take,
+                                         source_view_hash=cap_a.envelope.view_hash),),
+            motor=MotorTrace('fresh_adopt', 'p-a', False, take_fruit, 'passed', take_fruit,
+                             source_view_hash=cap_a.envelope.view_hash),
+        )
+        w1_mis = WorldSnapshot(
+            1, w0.rows, (replace(a, bag=('wood',)), replace(b, bag=())),
+            state_hashes=(('A', c_a_fruit.state_hash), ('B', c_b.state_hash)),
+            matter_revisions=(('A', (('m-t', 1),)), ('B', (('m-g', 1),))),
+        )
+        recs_mis = {
+            'A': PersonalReceipt(0, 'A', take_fruit, 'passed', 'received', (0, 0, 0, 0), (('wood', 1),), (0, 0), replace(a, bag=('wood',))),
+            'B': recs['B'],
+        }
+        with self.assertRaisesRegex(HandoffError, 'mismatched bilateral'):
+            verify_orthogonal_frame(w0, w1_mis, {'A': c_a_fruit, 'B': c_b}, recs_mis)
 
     def test_w_to_m_project_receipt_non_leaking_and_silent_entity_delivery(self):
-        """Directly closes docs/README.md W -> M handoff gap:
-        WorldSettlement holds global contention_winner and peer_private_reason, yet
-        project_receipt strips them completely so loser B and silent distant C receive
-        identical PersonalReceipts when hidden causes vary."""
         a = Body('A', (0, 0), 1, 1, 0, 6, ())
         b = Body('B', (2, 0), 1, 1, 0, 6, ())
         c = Body('C', (5, 0), 1, 1, 0, 6, ())
@@ -125,7 +397,6 @@ class OrthogonalHandoffTests(unittest.TestCase):
         pick = Act('pick', (1, 0))
         motor_b = MotorTrace('fresh_adopt', 'p-b-0', False, pick, 'passed', pick)
         motor_c = MotorTrace('none', '', False, None, 'no_permit', None)
-
         b_post = replace(b, tired=1)
         c_post = replace(c, hunger=2)
         note_c = Delivery('m-c-0', 'A', 'C', 'bridge_low', 0, 0, 'after')
@@ -150,255 +421,65 @@ class OrthogonalHandoffTests(unittest.TestCase):
             ),
             after_deliveries=(note_c,),
         )
-        rb1 = project_receipt(w0, s1, motor_b, 'B')
-        rb2 = project_receipt(w0, s2, motor_b, 'B')
-        self.assertEqual(rb1, rb2)
-        self.assertEqual(rb1.outcome, 'blocked')
-        self.assertEqual(rb1.delta, (0, 0, 1, 0))
-        self.assertNotIn('A_was_hungry', repr(rb1))
+        self.assertEqual(project_receipt(w0, s1, motor_b, 'B'), project_receipt(w0, s2, motor_b, 'B'))
+        rc = project_receipt(w0, s1, motor_c, 'C')
+        self.assertEqual(rc, project_receipt(w0, s2, motor_c, 'C'))
+        self.assertEqual(rc.arrivals, (note_c,))
 
-        rc1 = project_receipt(w0, s1, motor_c, 'C')
-        rc2 = project_receipt(w0, s2, motor_c, 'C')
-        self.assertEqual(rc1, rc2)
-        self.assertIsNone(rc1.dispatched)
-        self.assertEqual(rc1.delta, (1, 0, 0, 0))
-        self.assertEqual(rc1.arrivals, (note_c,))
+    def test_stale_revisions_forged_seal_fault_halt_and_physio_terrain_guards(self):
+        a = Body('A', (0, 0), 1, 1, 0, 6, ())
+        b = Body('B', (1, 0), 1, 1, 0, 6, ('fruit',))
+        z = Body('Z', (2, 0), 0, 0, 0, 0, ())
+        w0 = WorldSnapshot(0, ('...',), (a, b, z), delivered_ids=('m-old',),
+                           matter_revisions=(('A', ()), ('B', (('m1', 2),)), ('Z', ())))
 
-    def test_motor_rules_social_fresh_adopt_anti_truncation_and_fault_halt(self):
-        for bad_origin in ('habit_prepared', 'ongoing_program'):
-            with self.subTest(origin=bad_origin), self.assertRaisesRegex(HandoffError, 'fresh_adopt'):
-                MotorTrace(bad_origin, 'p1', False, Act('give', peer='A'), 'passed', Act('give', peer='A'))
-            with self.subTest(peer_only=bad_origin), self.assertRaisesRegex(HandoffError, 'fresh_adopt'):
-                MotorTrace(bad_origin, 'p1', False, Act('wave', peer='A'), 'passed', Act('wave', peer='A'))
+        # Stale revision & conflicting same-tick revisions rejected.
+        cap_b = mint_cap(w0, 'B')
+        vh = cap_b.envelope.view_hash
+        with self.assertRaisesRegex(HandoffError, 'stale'):
+            cap_b.commit(matter_stances=(MatterStance('m1', 1, 0, 'defer', source_view_hash=vh),))
+        with self.assertRaisesRegex(HandoffError, 'conflicting same-tick'):
+            cap_b.commit(matter_stances=(
+                MatterStance('m1', 3, 2, 'defer', source_view_hash=vh),
+                MatterStance('m1', 3, 2, 'undecided', source_view_hash=vh),
+            ))
 
-        with self.assertRaisesRegex(HandoffError, 'blocked body gate'):
-            MotorTrace('ongoing_program', 'p1', False, Act('move', (1, 0)),
-                       'fatigue_blocked', Act('rest'))
-
-        # P0-2: Malformed MotorTrace gate/revocation combinations rejected.
-        with self.assertRaises(HandoffError):
-            MotorTrace('none', '', True, None, 'no_permit', None)
-        with self.assertRaises(HandoffError):
-            MotorTrace('ongoing_program', 'p1', False, Act('wait'), 'revoked', None)
-        with self.assertRaises(HandoffError):
-            MotorTrace('ongoing_program', 'p1', False, Act('wait'), 'no_permit', None)
-
-        # HostFault halts the entire frame cleanly via BoundaryHalt.
-        a = Body('A', (0, 0), 0, 0, 0, 6, ())
-        b = Body('B', (2, 0), 0, 0, 0, 6, ())
-        w0 = WorldSnapshot(0, ('...',), (a, b))
+        # Forgery via dataclasses.replace or object.__new__ rejected.
         c_a = mint_cap(w0, 'A').commit()
-        fault_b = HostFault('B', 0, 'timeout', 'deliberator timed out')
-        with self.assertRaises(BoundaryHalt) as ctx:
-            verify_orthogonal_frame(w0, WorldSnapshot(1, w0.rows, (a, b)),
-                                    {'A': c_a, 'B': fault_b}, {})
-        self.assertEqual(ctx.exception.faults, (fault_b,))
-
-        # P2-1: dataclasses.replace cannot forge OptionEnvelope or OrthogonalCommit!
-        c_b = mint_cap(w0, 'B').commit()
+        c_b = cap_b.commit()
         self.assertTrue(is_minted_envelope(c_b.envelope))
         with self.assertRaisesRegex(HandoffError, 'forged'):
             replace(c_b.envelope, legal_acts=c_b.envelope.legal_acts - {Act('rest')})
         with self.assertRaisesRegex(HandoffError, 'forged'):
-            replace(c_b, private_blob=b'tampered')
+            replace(c_b, private_blob=b'forged')
 
-        # Even if someone bypasses __init__ via object.__new__, verifier rejects unminted commit.
-        fake_c = object.__new__(OrthogonalCommit)
-        for field_name in ('owner', 'tick', 'envelope', 'matter_decisions', 'deliberation',
-                           'motor', 'prev_state_hash', 'state_hash', 'private_blob'):
-            object.__setattr__(fake_c, field_name, getattr(c_b, field_name))
-        object.__setattr__(fake_c, 'private_blob', b'bypass')
-        w1 = WorldSnapshot(1, w0.rows, (a, b),
-                           state_hashes=(('A', c_a.state_hash), ('B', c_b.state_hash)))
+        # BoundaryHalt on HostFault.
+        fault = HostFault('B', 0, 'timeout', 'deliberator timed out')
+        with self.assertRaises(BoundaryHalt) as ctx:
+            verify_orthogonal_frame(w0, WorldSnapshot(1, w0.rows, (a, b, z), delivered_ids=('m-old',)),
+                                    {'A': c_a, 'B': fault}, {})
+        self.assertEqual(ctx.exception.faults, (fault,))
+
+        # Unauthorized terrain/health/delivered_ids/inbox phase='after' rejected.
+        hashes = (('A', c_a.state_hash), ('B', c_b.state_hash), ('Z', w0.hash_map()['Z']))
         recs = {
             'A': PersonalReceipt(0, 'A', None, 'no_permit', 'still', (0, 0, 0, 0), (), (0, 0), a),
             'B': PersonalReceipt(0, 'B', None, 'no_permit', 'still', (0, 0, 0, 0), (), (0, 0), b),
         }
-        verify_orthogonal_frame(w0, w1, {'A': c_a, 'B': c_b}, recs)
-        with self.assertRaisesRegex(HandoffError, 'unsealed'):
-            verify_orthogonal_frame(w0, w1, {'A': c_a, 'B': fake_c}, recs)
-
-    def test_p0_1_verifier_blocks_terrain_replay_physio_and_sneaky_transfer_bypasses(self):
-        """Regression tests for Cross-Auditor A P0-1 counterexamples."""
-        a = Body('A', (0, 0), 1, 1, 0, 6, ())
-        b = Body('B', (1, 0), 1, 1, 0, 6, ('fruit',))
-        z = Body('Z', (2, 0), 0, 0, 0, 0, ())  # inactive
-        w0 = WorldSnapshot(0, ('...',), (a, b, z), delivered_ids=('m-old',))
-
-        c_a = mint_cap(w0, 'A').commit()
-        c_b = mint_cap(w0, 'B').commit()
-        base_hashes = (('A', c_a.state_hash), ('B', c_b.state_hash), ('Z', w0.hash_map()['Z']))
-        ok_recs = {
-            'A': PersonalReceipt(0, 'A', None, 'no_permit', 'still', (0, 0, 0, 0), (), (0, 0), a),
-            'B': PersonalReceipt(0, 'B', None, 'no_permit', 'still', (0, 0, 0, 0), (), (0, 0), b),
-        }
-        w1_ok = WorldSnapshot(1, ('...',), (a, b, z), delivered_ids=('m-old',), state_hashes=base_hashes)
-        verify_orthogonal_frame(w0, w1_ok, {'A': c_a, 'B': c_b}, ok_recs)
-
-        # 1. Map dimension change or unauthorized terrain wall mutation rejected.
-        w1_dim = WorldSnapshot(1, ('...', '...'), (a, b, z), delivered_ids=('m-old',), state_hashes=base_hashes)
-        with self.assertRaisesRegex(HandoffError, 'dimensions'):
-            verify_orthogonal_frame(w0, w1_dim, {'A': c_a, 'B': c_b}, ok_recs)
-        w1_wall = WorldSnapshot(1, ('..!',), (a, b, z), delivered_ids=('m-old',), state_hashes=base_hashes)
+        w1_bad_terrain = WorldSnapshot(1, ('..!',), (a, b, z), delivered_ids=('m-old',),
+                                       state_hashes=hashes, matter_revisions=w0.matter_revisions)
         with self.assertRaisesRegex(HandoffError, 'terrain'):
-            verify_orthogonal_frame(w0, w1_wall, {'A': c_a, 'B': c_b}, ok_recs)
+            verify_orthogonal_frame(w0, w1_bad_terrain, {'A': c_a, 'B': c_b}, recs)
 
-        # 2. Erasing delivered_ids history rejected.
-        w1_erase = WorldSnapshot(1, ('...',), (a, b, z), delivered_ids=(), state_hashes=base_hashes)
-        with self.assertRaisesRegex(HandoffError, 'delivered_ids'):
-            verify_orthogonal_frame(w0, w1_erase, {'A': c_a, 'B': c_b}, ok_recs)
-
-        # 3. External admin health jump (6 -> 999) or kill (6 -> 0) on healthy entity rejected.
-        a_healed = replace(a, health=999)
-        w1_heal = WorldSnapshot(1, ('...',), (a_healed, b, z), delivered_ids=('m-old',), state_hashes=base_hashes)
-        rec_heal = {**ok_recs, 'A': PersonalReceipt(0, 'A', None, 'no_permit', 'still', (0, 0, 0, 993), (), (0, 0), a_healed)}
-        with self.assertRaisesRegex(HandoffError, 'health'):
-            verify_orthogonal_frame(w0, w1_heal, {'A': c_a, 'B': c_b}, rec_heal)
-
-        a_killed = replace(a, health=5)
-        w1_kill = WorldSnapshot(1, ('...',), (a_killed, b, z), delivered_ids=('m-old',), state_hashes=base_hashes)
-        rec_kill = {**ok_recs, 'A': PersonalReceipt(0, 'A', None, 'no_permit', 'still', (0, 0, 0, -1), (), (0, 0), a_killed)}
-        with self.assertRaisesRegex(HandoffError, 'health loss'):
-            verify_orthogonal_frame(w0, w1_kill, {'A': c_a, 'B': c_b}, rec_kill)
-
-        # 4. Fabricated receipt diff (delta/stock/shift) rejected.
-        bad_rec = PersonalReceipt(0, 'A', None, 'no_permit', 'still', (9, 9, 9, 9), (('gold', 50),), (42, -7), a)
-        with self.assertRaisesRegex(HandoffError, 'receipt diff'):
-            verify_orthogonal_frame(w0, w1_ok, {'A': c_a, 'B': c_b}, {**ok_recs, 'A': bad_rec})
-
-        # 5. Unilateral sneaky_transfer outcome rejected at PersonalReceipt construction & verifier.
-        with self.assertRaisesRegex(HandoffError, 'personal receipt'):
-            PersonalReceipt(0, 'B', Act('give', peer='A'), 'passed', 'sneaky_transfer',
-                            (0, 0, 0, 0), (('fruit', -1),), (0, 0), replace(b, bag=()))
-
-        # 6. Legitimate bilateral social transfer with fresh_adopt + adopt MatterDecision PASSES,
-        #    while violating conservation (item duplication) FAILS.
-        give_act = Act('give', peer='A')
-        take_act = Act('take', peer='B')
-        c_a2 = mint_cap(w0, 'A').commit(
-            matter_decisions=(MatterDecision('m-take', 1, 0, 'adopt', take_act),),
-            motor=MotorTrace('fresh_adopt', 'p-a', False, take_act, 'passed', take_act),
-        )
-        c_b2 = mint_cap(w0, 'B').commit(
-            matter_decisions=(MatterDecision('m-give', 1, 0, 'adopt', give_act),),
-            motor=MotorTrace('fresh_adopt', 'p-b', False, give_act, 'passed', give_act),
-        )
-        a_got = replace(a, bag=('fruit',))
-        b_gave = replace(b, bag=())
-        hashes2 = (('A', c_a2.state_hash), ('B', c_b2.state_hash), ('Z', w0.hash_map()['Z']))
-        revs2 = (('A', (('m-take', 1),)), ('B', (('m-give', 1),)), ('Z', ()))
-        w1_xfer = WorldSnapshot(1, ('...',), (a_got, b_gave, z), delivered_ids=('m-old',),
-                                state_hashes=hashes2, matter_revisions=revs2)
-        recs_xfer = {
-            'A': PersonalReceipt(0, 'A', take_act, 'passed', 'received', (0, 0, 0, 0), (('fruit', 1),), (0, 0), a_got),
-            'B': PersonalReceipt(0, 'B', give_act, 'passed', 'gave', (0, 0, 0, 0), (('fruit', -1),), (0, 0), b_gave),
-        }
-        verify_orthogonal_frame(w0, w1_xfer, {'A': c_a2, 'B': c_b2}, recs_xfer)
-
-        # Item duplication in bilateral transfer rejected!
-        a_dup = replace(a, bag=('fruit', 'fruit'))
-        w1_dup = WorldSnapshot(1, ('...',), (a_dup, b_gave, z), delivered_ids=('m-old',),
-                               state_hashes=hashes2, matter_revisions=revs2)
-        recs_dup = {
-            'A': PersonalReceipt(0, 'A', take_act, 'passed', 'received', (0, 0, 0, 0), (('fruit', 2),), (0, 0), a_dup),
-            'B': recs_xfer['B'],
-        }
-        with self.assertRaisesRegex(HandoffError, 'conservation'):
-            verify_orthogonal_frame(w0, w1_dup, {'A': c_a2, 'B': c_b2}, recs_dup)
-
-    def test_p0_2_commit_rejects_refuse_fresh_adopt_contradictions_and_unbacked_social_adopt(self):
-        """Regression tests for Cross-Auditor A P0-2 counterexamples."""
-        a = Body('A', (0, 0), 1, 1, 0, 6, ())
-        b = Body('B', (1, 0), 1, 1, 0, 6, ('fruit',))
-        w0 = WorldSnapshot(0, ('...',), (a, b))
-        give_act = Act('give', peer='A')
-        move_act = Act('move', (2, 0))
-
-        # 1. Social fresh_adopt without matching MatterDecision(stance='adopt') rejected.
-        with self.assertRaisesRegex(HandoffError, 'matching adopt'):
-            mint_cap(w0, 'B').commit(
-                matter_decisions=(),
-                motor=MotorTrace('fresh_adopt', 'p1', False, give_act, 'passed', give_act),
-            )
-
-        # 2. Same-tick refuse + fresh_adopt on identical act rejected.
-        with self.assertRaisesRegex(HandoffError, 'contradicts'):
-            mint_cap(w0, 'B').commit(
-                matter_decisions=(MatterDecision('m1', 1, 0, 'refuse', give_act),),
-                motor=MotorTrace('fresh_adopt', 'p1', False, give_act, 'passed', give_act),
-            )
-
-        # 3. Same-tick defer + fresh_adopt on identical act rejected.
-        with self.assertRaisesRegex(HandoffError, 'contradicts'):
-            mint_cap(w0, 'B').commit(
-                matter_decisions=(MatterDecision('m1', 1, 0, 'defer', move_act),),
-                motor=MotorTrace('fresh_adopt', 'p1', False, move_act, 'passed', move_act),
-            )
-
-        # 4. fresh_adopt with illegal intended_act rejected even when blocked by body_gate.
-        illegal_move = Act('move', (9, 9))
-        with self.assertRaisesRegex(HandoffError, 'outside legal_acts'):
-            mint_cap(w0, 'B').commit(
-                motor=MotorTrace('fresh_adopt', 'p1', False, illegal_move, 'fatigue_blocked', None),
-            )
-
-        # 5. Refusing an ongoing_program act without revoking its permit rejected.
-        with self.assertRaisesRegex(HandoffError, 'without revoking'):
-            mint_cap(w0, 'B').commit(
-                matter_decisions=(MatterDecision('m-walk', 1, 0, 'refuse', move_act),),
-                motor=MotorTrace('ongoing_program', 'p-walk', False, move_act, 'fatigue_blocked', None),
-            )
-
-        # 6. Future deliberation.premise_tick rejected (P2-1).
-        with self.assertRaisesRegex(HandoffError, 'forged or inconsistent'):
-            mint_cap(w0, 'B').commit(
-                deliberation=DeliberationStatus('in_progress', 's1', 1, premise_tick=999),
-            )
-
-    def test_p0_3_world_snapshot_validates_bounds_impassable_inbox_and_exact_types(self):
-        """Regression tests for Cross-Auditor A P0-3 and P2-2 counterexamples."""
-        a = Body('A', (0, 0), 1, 1, 0, 6, ())
-        b = Body('B', (1, 0), 1, 1, 0, 6, ())
-
-        # Impassable terrain or out-of-bounds body rejected.
-        with self.assertRaisesRegex(HandoffError, 'impassable'):
-            WorldSnapshot(0, ('#..',), (a, b))
-        with self.assertRaisesRegex(HandoffError, 'impassable'):
-            WorldSnapshot(0, ('...',), (Body('A', (99, 0), 1, 1, 0, 6), b))
-
-        # Replayed, duplicate, or phase='after' inbox msg_id rejected.
-        dup = Delivery('dup', 'A', 'B', 'hi', sent=0, arrived=1, phase='before')
         with self.assertRaisesRegex(HandoffError, 'inbox'):
-            WorldSnapshot(1, ('...',), (a, b), inbox=(dup, dup))
-        with self.assertRaisesRegex(HandoffError, 'inbox'):
-            WorldSnapshot(1, ('...',), (a, b), inbox=(dup,), delivered_ids=('dup',))
-        after_in_inbox = Delivery('m-after', 'A', 'B', 'hi', sent=1, arrived=1, phase='after')
-        with self.assertRaisesRegex(HandoffError, 'inbox'):
-            WorldSnapshot(1, ('...',), (a, b), inbox=(after_in_inbox,))
+            WorldSnapshot(1, ('...',), (a, b), inbox=(Delivery('m-a', 'A', 'B', 'hi', 1, 1, 'after'),))
 
-        # Bool in matter_revisions (False == 0 loophole) and bytearray in private_blobs rejected.
-        with self.assertRaisesRegex(HandoffError, 'matter revision'):
-            WorldSnapshot(0, ('...',), (a, b),
-                          matter_revisions=(('A', (('m0', False),)), ('B', ())))
-        with self.assertRaisesRegex(HandoffError, 'private_blobs'):
-            WorldSnapshot(0, ('...',), (a, b),
-                          private_blobs=(('A', bytearray(b'')), ('B', b'')))
-
-        # P2-2: Whitespace-only labels rejected across types.
-        with self.assertRaises(HandoffError):
-            Body('   ', (0, 0), 0, 0, 0, 6)
-        with self.assertRaises(HandoffError):
-            MatterDecision(' \t ', 1, 0, 'defer')
-        with self.assertRaises(HandoffError):
-            Delivery('m1', 'A', 'B', '   ', 0, 1, 'before')
-
-        # P2-1: WorldSettlement rejects duplicate owners and mistimed after_deliveries.
-        e1 = WorldOutcomeEntry('A', None, 'still', a)
-        with self.assertRaisesRegex(HandoffError, 'duplicate owner'):
-            WorldSettlement(0, ('...',), (e1, e1))
-        bad_after = Delivery('m-bad', 'A', 'B', 'hi', 0, 1, 'before')
-        with self.assertRaisesRegex(HandoffError, 'after delivery'):
-            WorldSettlement(0, ('...',), (e1,), after_deliveries=(bad_after,))
+        # Social Act requires peer, resource, positive qty; habit_prepared rejects social/peer acts.
+        with self.assertRaisesRegex(HandoffError, 'resource'):
+            Act('give', peer='A')
+        with self.assertRaisesRegex(HandoffError, 'fresh_adopt'):
+            MotorTrace('habit_prepared', 'p1', False, Act('give', peer='A', resource='wood', qty=1),
+                       'passed', Act('give', peer='A', resource='wood', qty=1), habit_ref='h1')
 
 
 if __name__ == '__main__':

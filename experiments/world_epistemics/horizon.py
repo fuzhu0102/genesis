@@ -1,22 +1,24 @@
-"""Conservative causal event-horizon, conflict adjudicator, and explicit reconsideration.
+"""Conservative causal event-horizon, bilateral conflict adjudicator, and reconsideration.
 
-Implements Track 3 (W + S + D1) offline verification primitives:
-- ``resolve_bridge_slot``: order-invariant simultaneous conflict resolution across BOTH
-  bridge-arch conflicts (W1) and contentious Phase-2 resources (boat rental, shared stock,
-  shared permit quotas), true causal precedence (W2), independent voyage cancellation &
-  third-party rental (W3), non-leaking per-entity outcomes (W4), partial delivery +
-  canonical-JSON idempotent op-id + revocation ordering (W5), and unblocked independent
-  channel progression under scoped unknowns (W6).
-- ``reconsideration_step`` (plus registration & audit helpers): explicit versioned
-  reconsideration items covering R1-R8 with fail-closed continuity provenance, strict
-  ``_UNSET`` override semantics (explicit ``None`` -> ``continuity_unproven``),
-  epistemic provenance & temporal trigger gating, tightened state transitions, and
-  separation of ``permit_granted=False`` vs ``execution_eligible``.
-- ``safe_skip_until``: conservative earliest-event horizon across ALL causal sources,
-  always stopping at overdue sources before any uncertainty fallback, validating all
-  numeric/scope/boolean arguments, and falling back to tick-by-tick whenever coverage,
-  impact scope, or earliest-tick bounds are unknown. Directly proves
-  ``research/b02/sleep.md``'s overnight basin overflow and S3 warming-gear counterexamples.
+First-principles Track 3 (W + S + D1) design:
+- ``resolve_bridge_slot``:
+  - Order-invariant simultaneous conflict resolution for bridge arch (W1) and contentious
+    Phase-2 targets (boat rental, shared-permit channel transit, bilateral transfers).
+  - **Bilateral transfer consent (Problem 4A)**: resource transfer requires BOTH giver's
+    independent ``transfer_give`` request + permit AND receiver's independent matching
+    ``transfer_receive`` request + permit. Unmatched/mismatched/unconsented transfers are
+    blocked without altering inventory or consuming giver permit; matched commits defer
+    recipient credits until all clusters finish (cross-cluster rename invariance) and
+    decrement BOTH parties' permits.
+- ``reconsideration_step`` (R1-R8): fail-closed continuity provenance with ``_UNSET``
+  override semantics, ``EpistemicExposure``-based R3 trigger gating (never conflating
+  hearsay with verified truth), strict state transitions (incl. ``decide_before_notice``),
+  and ``permit_granted=False`` across all paths with separate ``execution_eligible``.
+- ``HorizonCoverageCertificate`` & ``safe_skip_until`` (Problem 4B):
+  - **Zero fail-open defaults**: skipping time requires an explicit coverage certificate
+    proving ALL world entities (including distant silent ones), environment clocks, and
+    in-flight channels are covered, PLUS explicit ``zero_pending_sources_attested=True``
+    when ``causal_sources`` is empty. Overdue sources always stop at ``now_tick`` first.
 
 Pure CPython 3.12+ standard library only. No closed-loop runner, no LLM calls,
 no Frame 01 imports, and no hardcoded personal-decision overrides (D12).
@@ -30,20 +32,25 @@ from dataclasses import dataclass, replace
 from typing import Any, Mapping, Sequence
 
 try:
-    from .epistemic_matrix import UNKNOWN, FactStatus
+    from .epistemic_matrix import UNKNOWN, EpistemicExposure, _all_values_agree, _values_equal_strict
 except ImportError:  # pragma: no cover - direct script execution fallback
-    from epistemic_matrix import UNKNOWN, FactStatus  # type: ignore[no-redef]
+    from epistemic_matrix import (  # type: ignore[no-redef]
+        UNKNOWN,
+        EpistemicExposure,
+        _all_values_agree,
+        _values_equal_strict,
+    )
 
 
 _UNSET = object()
 
 _VALID_CLOCK_KINDS = frozenset({"world_tick", "owner_awake_tick"})
 _VALID_TRIGGER_KINDS = frozenset({"time_window", "epistemic_fact"})
-_VALID_EPISTEMIC_SOURCES = frozenset({"sensory_read", "receipt_read", "message_read"})
+_BILATERAL_ACTIONS = frozenset({"transfer_give", "transfer_receive"})
 
 
 def _is_strict_int(val: object) -> bool:
-    return isinstance(val, int) and not isinstance(val, bool)
+    return type(val) is int
 
 
 def _require_int(val: object, name: str, *, min_value: int | None = None) -> int:
@@ -56,7 +63,7 @@ def _require_int(val: object, name: str, *, min_value: int | None = None) -> int
 
 
 # ---------------------------------------------------------------------------
-# Part 1: Bridge/Boat Conflict Adjudicator & Transfer Commit (W1-W6)
+# Part 1: Bridge/Boat Conflict Adjudicator & Bilateral Transfer (W1-W6, 4A)
 # ---------------------------------------------------------------------------
 
 
@@ -73,6 +80,7 @@ class PermitRecord:
     remaining_qty: int
     valid_from: int
     valid_until: int
+    counterparty: str | None = None
     revoked_at_tick: int | None = None
 
     def __post_init__(self) -> None:
@@ -88,6 +96,11 @@ class PermitRecord:
             raise ValueError(
                 f"valid_from ({self.valid_from}) cannot exceed valid_until ({self.valid_until})."
             )
+        if self.action in _BILATERAL_ACTIONS:
+            if not isinstance(self.counterparty, str) or not self.counterparty.strip():
+                raise ValueError(f"{self.action} permit requires a non-blank counterparty.")
+            if self.counterparty == self.issuer:
+                raise ValueError(f"{self.action} permit counterparty cannot equal issuer.")
         if self.revoked_at_tick is not None:
             _require_int(self.revoked_at_tick, "revoked_at_tick", min_value=0)
 
@@ -109,7 +122,7 @@ class OpRecord:
     actor: str
     op_id: str
     payload_fingerprint: str
-    status: str  # "committed" | "pending_unknown" | "blocked_*"
+    status: str
     committed_qty: int = 0
     cost_paid: int = 0
     visible_reason: str = ""
@@ -125,7 +138,7 @@ class BoatRecord:
 
     boat_id: str
     holder: str | None
-    voyage_status: str  # "planned" | "in_arch" | "cancelled_voluntarily" | "rented" | "completed"
+    voyage_status: str
     freight_paid_by: tuple[tuple[str, int], ...] = ()
 
 
@@ -167,11 +180,15 @@ class SlotState:
 
 @dataclass(frozen=True)
 class SlotRequest:
-    """Candidate action submitted for world adjudication at ``state.tick``."""
+    """Candidate action submitted for world adjudication at ``state.tick``.
+
+    Bilateral resource transfers require BOTH a giver's ``transfer_give`` AND a
+    receiver's matching ``transfer_receive``, each backed by its own permit.
+    """
 
     actor: str
     op_id: str
-    action: str  # lower_beam | enter_arch | transit_channel | transfer_resource | cancel_voyage | rent_boat | revoke_permit
+    action: str  # lower_beam | enter_arch | transit_channel | transfer_give | transfer_receive | cancel_voyage | rent_boat | revoke_permit
     target_id: str
     permit_id: str | None = None
     qty: int = 1
@@ -214,14 +231,7 @@ class SlotRequest:
 
 @dataclass(frozen=True)
 class TieRule:
-    """Explicit, order-invariant arbitration rule for simultaneous conflicts (W1 & Phase 2).
-
-    Supported modes:
-    - ``"explicit_action_priority"``: ordered tuple of action names in ``priority_order``.
-    - ``"explicit_actor_priority"``: ordered tuple of actor IDs in ``priority_order``.
-    - ``"round_robin_by_tick"``: rotates ``priority_order`` (actor or action IDs) by ``tick``.
-    - ``"deterministic_hash"``: SHA-256 of ``(seed, tick, canonical_key)`` — zero container bias.
-    """
+    """Explicit, order-invariant arbitration rule for simultaneous conflicts."""
 
     mode: str
     priority_order: tuple[str, ...] = ()
@@ -241,7 +251,15 @@ class TieRule:
 
         if self.mode == "explicit_actor_priority":
             rank = {name: idx for idx, name in enumerate(self.priority_order)}
-            return min(ordered, key=lambda r: (rank.get(r.actor, len(rank)), r.canonical_key))
+            n = len(rank)
+            return min(
+                ordered,
+                key=lambda r: (
+                    rank.get(r.actor, n),
+                    rank.get(r.counterparty or "", n),
+                    r.canonical_key,
+                ),
+            )
 
         if self.mode == "round_robin_by_tick":
             if not self.priority_order:
@@ -254,6 +272,7 @@ class TieRule:
                 ordered,
                 key=lambda r: (
                     min(rank.get(r.actor, n), rank.get(r.action, n)),
+                    rank.get(r.counterparty or "", n),
                     r.canonical_key,
                 ),
             )
@@ -313,21 +332,16 @@ def resolve_bridge_slot(
 ) -> ResolutionResult:
     """Adjudicate simultaneous & sequential world requests without container-order bias.
 
-    Guarantees:
-    - Order-invariant: permuting ``requests`` yields identical ``next_state``, ``outcomes``,
-      and ``audit_log``.
-    - Live precondition recheck on every commit (W2).
-    - Simultaneous valid slot contenders pick exactly one winner under ``tie_rule`` (W1).
-    - Contentious Phase-2 actions (``rent_boat`` per boat, ``transfer_resource`` sharing
-      stock or permit quota, ``transit_channel`` sharing permit quota) also arbitrate via
-      ``tie_rule`` instead of lexicographic actor-ID ordering; ``cancel_voyage`` executes
-      in its own deterministic sub-phase before ``rent_boat``.
-    - Every permit-consuming commit checks ``permit.action == req.action`` and
-      ``permit.remaining_qty >= req.qty`` and decrements ``remaining_qty``.
-    - Scoped outcomes withhold hidden identities (W4).
-    - Idempotent ``(actor, op_id)`` query & conflict detection, partial transfer, and
-      revocation precedence (W5).
-    - Independent channels progress even when another scope has an unknown precondition (W6).
+    First-principles guarantees:
+    - Order-invariant across arbitrary permutations of ``requests``.
+    - Bilateral transfer consent (Problem 4A): ``transfer_give`` commits ONLY when paired
+      with an independent matching ``transfer_receive`` backed by the receiver's own active
+      permit; missing/mismatched receiver consent leaves stock and giver permit untouched.
+    - Deferred Phase-2D ``incoming_credits`` ensure same-tick incoming goods cannot be spent
+      mid-tick, eliminating cross-cluster rename bias.
+    - Every permit-consuming action validates ``permit.action`` and ``remaining_qty >= qty``
+      and decrements ``remaining_qty`` on commit.
+    - Scoped ``EntityOutcome`` never leaks hidden opponent identities (W4).
     """
     channels = dict(state.channels)
     permits = dict(state.permits)
@@ -387,10 +401,9 @@ def resolve_bridge_slot(
                 visible_reason=visible_fact,
             )
 
-    # Canonical sort eliminates all container-order sensitivity.
     canonical_requests = sorted(requests, key=lambda r: r.canonical_key)
 
-    # Phase 0: Deduplicate / check idempotent op-id queries and conflicts first.
+    # Phase 0: Idempotent (actor, op_id) replay & payload-conflict check.
     active_requests: list[SlotRequest] = []
     seen_in_batch: dict[tuple[str, str], SlotRequest] = {}
     for req in canonical_requests:
@@ -437,7 +450,7 @@ def resolve_bridge_slot(
         seen_in_batch[key] = req
         active_requests.append(req)
 
-    # Phase 1: Revocations take effect at this tick before new permit-dependent commits.
+    # Phase 1: Permit revocations take effect before new permit-dependent commits.
     remaining: list[SlotRequest] = []
     for req in active_requests:
         if req.action != "revoke_permit":
@@ -466,11 +479,11 @@ def resolve_bridge_slot(
             basis=f"revoked_permit:{pid}:remaining={permit.remaining_qty}",
         )
 
-    # Partition remaining requests by deterministic sub-phase so actor names never create order bias.
     cancel_reqs: list[SlotRequest] = []
     rent_reqs: list[SlotRequest] = []
     transit_reqs: list[SlotRequest] = []
-    transfer_reqs: list[SlotRequest] = []
+    give_reqs: list[SlotRequest] = []
+    recv_reqs: list[SlotRequest] = []
     slot_candidates: list[SlotRequest] = []
     unsupported_reqs: list[SlotRequest] = []
 
@@ -483,15 +496,17 @@ def resolve_bridge_slot(
             rent_reqs.append(req)
         elif req.action == "transit_channel":
             transit_reqs.append(req)
-        elif req.action == "transfer_resource":
-            transfer_reqs.append(req)
+        elif req.action == "transfer_give":
+            give_reqs.append(req)
+        elif req.action == "transfer_receive":
+            recv_reqs.append(req)
         else:
             unsupported_reqs.append(req)
 
     for req in unsupported_reqs:
         _record(req, "blocked_unsupported_action", visible_fact=f"unknown_action={req.action}")
 
-    # Phase 2A: Voluntary voyage cancellations (always precede same-tick rentals, independent of actor names).
+    # Phase 2A: Voluntary voyage cancellations (always precede same-tick rentals).
     for req in cancel_reqs:
         boat = boats.get(req.target_id)
         if boat is None:
@@ -500,11 +515,7 @@ def resolve_bridge_slot(
         if boat.holder != req.actor:
             _record(req, "blocked_not_boat_holder", visible_fact="caller_does_not_hold_boat")
             continue
-        boats[req.target_id] = replace(
-            boat,
-            holder=None,
-            voyage_status="cancelled_voluntarily",
-        )
+        boats[req.target_id] = replace(boat, holder=None, voyage_status="cancelled_voluntarily")
         _record(
             req,
             "committed",
@@ -513,7 +524,7 @@ def resolve_bridge_slot(
             basis="voluntary_cancel_prior_to_bridge_knowledge",
         )
 
-    # Phase 2B: Boat rentals grouped per boat_id and arbitrated via tie_rule (no actor-ID bias!).
+    # Phase 2B: Boat rentals grouped per boat_id and arbitrated via tie_rule.
     rent_by_boat: dict[str, list[SlotRequest]] = {}
     for req in rent_reqs:
         boat = boats.get(req.target_id)
@@ -529,14 +540,13 @@ def resolve_bridge_slot(
         contenders = rent_by_boat[boat_id]
         winner = tie_rule.select_winner(contenders, state.tick)
         boat = boats[boat_id]
-        updated_payments = boat.freight_paid_by + ((winner.actor, winner.cost),)
         boats[boat_id] = replace(
             boat,
             holder=winner.actor,
             voyage_status="rented",
-            freight_paid_by=updated_payments,
+            freight_paid_by=boat.freight_paid_by + ((winner.actor, winner.cost),),
         )
-        contender_summary = ",".join(f"{c.actor}:{c.op_id}" for c in contenders)
+        summary = ",".join(f"{c.actor}:{c.op_id}" for c in contenders)
         _record(
             winner,
             "committed",
@@ -545,7 +555,7 @@ def resolve_bridge_slot(
             basis=(
                 f"independent_rental_by:{winner.actor}"
                 if len(contenders) == 1
-                else f"tie_rule={tie_rule.mode};contenders=[{contender_summary}];winner={winner.actor}:{winner.op_id}"
+                else f"tie_rule={tie_rule.mode};contenders=[{summary}];winner={winner.actor}:{winner.op_id}"
             ),
         )
         for loser in contenders:
@@ -555,13 +565,10 @@ def resolve_bridge_slot(
                 loser,
                 "blocked_by_conflict",
                 visible_fact="boat_unavailable_simultaneous_conflict",
-                basis=(
-                    f"tie_rule={tie_rule.mode};contenders=[{contender_summary}];"
-                    f"winner={winner.actor}:{winner.op_id}"
-                ),
+                basis=f"tie_rule={tie_rule.mode};contenders=[{summary}];winner={winner.actor}:{winner.op_id}",
             )
 
-    # Phase 2C: Independent channel transits (enforces permit.action, remaining_qty, decrement, and tie_rule contention).
+    # Phase 2C: Independent channel transits (enforces permit.action, remaining_qty, decrement, tie_rule).
     eligible_transit_no_permit: list[SlotRequest] = []
     eligible_transit_by_permit: dict[str, list[SlotRequest]] = {}
     for req in transit_reqs:
@@ -617,8 +624,7 @@ def resolve_bridge_slot(
 
     for pid in sorted(eligible_transit_by_permit):
         pending_pool = list(eligible_transit_by_permit[pid])
-        contender_summary = ",".join(f"{c.actor}:{c.op_id}" for c in pending_pool)
-        # Iteratively resolve via tie_rule whenever remaining_qty can satisfy any subset.
+        summary = ",".join(f"{c.actor}:{c.op_id}" for c in pending_pool)
         for _ in range(len(pending_pool)):
             permit = permits[pid]
             feasible = [r for r in pending_pool if r.qty <= permit.remaining_qty]
@@ -636,7 +642,7 @@ def resolve_bridge_slot(
                 basis=(
                     f"independent_channel_clear:{winner.target_id}:permit={pid}"
                     if len(eligible_transit_by_permit[pid]) == 1
-                    else f"tie_rule={tie_rule.mode};contenders=[{contender_summary}];winner={winner.actor}:{winner.op_id}"
+                    else f"tie_rule={tie_rule.mode};contenders=[{summary}];winner={winner.actor}:{winner.op_id}"
                 ),
             )
         for loser in pending_pool:
@@ -644,12 +650,12 @@ def resolve_bridge_slot(
                 loser,
                 "blocked_by_conflict",
                 visible_fact="permit_quota_exhausted_simultaneous_conflict",
-                basis=f"tie_rule={tie_rule.mode};contenders=[{contender_summary}];remaining={permits[pid].remaining_qty}",
+                basis=f"tie_rule={tie_rule.mode};contenders=[{summary}];remaining={permits[pid].remaining_qty}",
             )
 
-    # Phase 2D: Resource transfers (enforces permit.action, stock, permit quota, and tie_rule contention).
-    eligible_transfers: list[SlotRequest] = []
-    for req in transfer_reqs:
+    # Phase 2D: Bilateral resource transfers (Problem 4A) — requires BOTH give & receive permits!
+    valid_gives: list[SlotRequest] = []
+    for req in give_reqs:
         if req.target_id in state.precondition_unknowns:
             reason = state.precondition_unknowns[req.target_id]
             _record(
@@ -661,15 +667,21 @@ def resolve_bridge_slot(
                 recheck_condition=f"provide_verified_state_for:{req.target_id}",
             )
             continue
+        if not req.counterparty or req.counterparty == req.actor:
+            _record(req, "blocked_invalid_counterparty", visible_fact="valid_counterparty_required")
+            continue
         if req.permit_id is None or req.permit_id not in permits:
-            _record(req, "blocked_invalid_permit", visible_fact="permit_required")
+            _record(req, "blocked_invalid_permit", visible_fact="give_permit_required")
             continue
         permit = permits[req.permit_id]
-        if permit.issuer != req.actor or permit.grantee != req.counterparty:
-            _record(req, "blocked_unauthorized_transfer", visible_fact="permit_party_mismatch")
-            continue
-        if permit.action != req.action or permit.target_id != req.target_id:
-            _record(req, "blocked_invalid_permit", visible_fact="permit_action_or_resource_mismatch")
+        if (
+            permit.issuer != req.actor
+            or permit.grantee != req.actor
+            or permit.action != "transfer_give"
+            or permit.target_id != req.target_id
+            or permit.counterparty != req.counterparty
+        ):
+            _record(req, "blocked_invalid_permit", visible_fact="give_permit_scope_mismatch")
             continue
         ok, why = permit.is_active_at(state.tick)
         if not ok:
@@ -691,80 +703,229 @@ def resolve_bridge_slot(
                 visible_fact=f"requested={req.qty},remaining_permit={permit.remaining_qty},stock={avail}",
             )
             continue
-        eligible_transfers.append(req)
+        valid_gives.append(req)
 
-    # Group eligible transfers into connected contention clusters sharing (actor, target_id) or permit_id
-    # so unrelated transfers never interfere or appear in each other's audit contender lists.
-    clusters: list[list[SlotRequest]] = []
-    for req in eligible_transfers:
-        req_keys = {("stock", req.actor, req.target_id), ("permit", req.permit_id or "")}
-        matched: list[int] = []
+    valid_receives: list[SlotRequest] = []
+    for req in recv_reqs:
+        if req.target_id in state.precondition_unknowns:
+            reason = state.precondition_unknowns[req.target_id]
+            _record(
+                req,
+                "pending_unknown",
+                visible_fact="transfer_precondition_unknown",
+                basis=f"unknown_scope:{req.target_id}:{reason}",
+                missing_basis=reason,
+                recheck_condition=f"provide_verified_state_for:{req.target_id}",
+            )
+            continue
+        if not req.counterparty or req.counterparty == req.actor:
+            _record(req, "blocked_invalid_counterparty", visible_fact="valid_counterparty_required")
+            continue
+        if req.permit_id is None or req.permit_id not in permits:
+            _record(req, "blocked_invalid_permit", visible_fact="receive_permit_required")
+            continue
+        permit = permits[req.permit_id]
+        if (
+            permit.issuer != req.actor
+            or permit.grantee != req.actor
+            or permit.action != "transfer_receive"
+            or permit.target_id != req.target_id
+            or permit.counterparty != req.counterparty
+        ):
+            _record(req, "blocked_invalid_permit", visible_fact="receive_permit_scope_mismatch")
+            continue
+        ok, why = permit.is_active_at(state.tick)
+        if not ok:
+            _record(req, why, visible_fact=why)
+            continue
+        if req.qty > permit.remaining_qty:
+            _record(
+                req,
+                "blocked_insufficient_permit_qty",
+                visible_fact=f"requested={req.qty},remaining_permit={permit.remaining_qty}",
+            )
+            continue
+        valid_receives.append(req)
+
+    # Exact bilateral pairing by (giver, receiver, resource_id, qty).
+    # When one side has more identical requests than the other, select paired items via tie_rule.
+    gives_by_key: dict[tuple[str, str, str, int], list[SlotRequest]] = {}
+    receives_by_key: dict[tuple[str, str, str, int], list[SlotRequest]] = {}
+
+    for g in valid_gives:
+        assert g.counterparty is not None
+        gives_by_key.setdefault((g.actor, g.counterparty, g.target_id, g.qty), []).append(g)
+    for r in valid_receives:
+        assert r.counterparty is not None
+        receives_by_key.setdefault((r.counterparty, r.actor, r.target_id, r.qty), []).append(r)
+
+    matched_pairs: list[tuple[SlotRequest, SlotRequest]] = []
+    unmatched_gives: list[SlotRequest] = []
+    unmatched_recvs: list[SlotRequest] = []
+
+    for pkey in sorted(set(gives_by_key) | set(receives_by_key)):
+        g_pool = list(gives_by_key.get(pkey, []))
+        r_pool = list(receives_by_key.get(pkey, []))
+        pair_count = min(len(g_pool), len(r_pool))
+        selected_g: list[SlotRequest] = []
+        selected_r: list[SlotRequest] = []
+        for _ in range(pair_count):
+            if len(g_pool) == pair_count - len(selected_g):
+                wg = g_pool.pop(0)
+            else:
+                wg = tie_rule.select_winner(g_pool, state.tick)
+                g_pool.remove(wg)
+            if len(r_pool) == pair_count - len(selected_r):
+                wr = r_pool.pop(0)
+            else:
+                wr = tie_rule.select_winner(r_pool, state.tick)
+                r_pool.remove(wr)
+            selected_g.append(wg)
+            selected_r.append(wr)
+        for wg, wr in zip(selected_g, selected_r):
+            matched_pairs.append((wg, wr))
+        unmatched_gives.extend(g_pool)
+        unmatched_recvs.extend(r_pool)
+
+    unmatched_recv_pairs = {(r.counterparty, r.actor) for r in unmatched_recvs if r.counterparty}
+    unmatched_give_pairs = {(g.actor, g.counterparty) for g in unmatched_gives if g.counterparty}
+
+    for ug in unmatched_gives:
+        if (ug.actor, ug.counterparty) in unmatched_recv_pairs:
+            _record(
+                ug,
+                "blocked_counterparty_mismatch",
+                visible_fact="counterparty_resource_or_qty_mismatch",
+                basis="bilateral_terms_mismatch_giver_permit_untouched",
+            )
+        else:
+            _record(
+                ug,
+                "blocked_missing_counterparty_permit",
+                visible_fact="counterparty_did_not_authorize_receipt",
+                basis="no_valid_counterparty_receive_permit_giver_permit_untouched",
+            )
+
+    for ur in unmatched_recvs:
+        if (ur.counterparty, ur.actor) in unmatched_give_pairs:
+            _record(
+                ur,
+                "blocked_counterparty_mismatch",
+                visible_fact="counterparty_resource_or_qty_mismatch",
+                basis="bilateral_terms_mismatch_receiver_permit_untouched",
+            )
+        else:
+            _record(
+                ur,
+                "blocked_missing_counterparty_permit",
+                visible_fact="counterparty_did_not_authorize_delivery",
+                basis="no_valid_counterparty_give_permit_receiver_permit_untouched",
+            )
+
+    # Group matched bilateral pairs into connected contention clusters sharing giver stock
+    # or either party's permit_id, then arbitrate via tie_rule with deferred incoming_credits.
+    clusters: list[list[tuple[SlotRequest, SlotRequest]]] = []
+    for pair in matched_pairs:
+        g_req, r_req = pair
+        pair_keys = {
+            ("stock", g_req.actor, g_req.target_id),
+            ("permit", g_req.permit_id or ""),
+            ("permit", r_req.permit_id or ""),
+        }
+        matched_idx: list[int] = []
         for idx, cluster in enumerate(clusters):
             c_keys = set()
-            for item in cluster:
-                c_keys.add(("stock", item.actor, item.target_id))
-                c_keys.add(("permit", item.permit_id or ""))
-            if req_keys & c_keys:
-                matched.append(idx)
-        if not matched:
-            clusters.append([req])
+            for cg, cr in cluster:
+                c_keys.add(("stock", cg.actor, cg.target_id))
+                c_keys.add(("permit", cg.permit_id or ""))
+                c_keys.add(("permit", cr.permit_id or ""))
+            if pair_keys & c_keys:
+                matched_idx.append(idx)
+        if not matched_idx:
+            clusters.append([pair])
         else:
-            primary = clusters[matched[0]]
-            primary.append(req)
-            for idx in reversed(matched[1:]):
+            primary = clusters[matched_idx[0]]
+            primary.append(pair)
+            for idx in reversed(matched_idx[1:]):
                 primary.extend(clusters.pop(idx))
 
     incoming_credits: dict[tuple[str, str], int] = {}
     for cluster in clusters:
-        pending_transfers = list(cluster)
-        transfer_contenders_str = ",".join(f"{c.actor}:{c.op_id}" for c in pending_transfers)
-        for _ in range(len(pending_transfers)):
-            feasible = [
-                r
-                for r in pending_transfers
-                if r.permit_id is not None
-                and r.qty <= permits[r.permit_id].remaining_qty
-                and r.qty <= resources.get((r.actor, r.target_id), 0)
+        pending_pairs = list(cluster)
+        contenders_str = ",".join(f"{cg.actor}:{cg.op_id}<->{cr.actor}:{cr.op_id}" for cg, cr in pending_pairs)
+        for _ in range(len(pending_pairs)):
+            feasible_pairs = [
+                (cg, cr)
+                for cg, cr in pending_pairs
+                if cg.permit_id is not None
+                and cr.permit_id is not None
+                and cg.qty <= permits[cg.permit_id].remaining_qty
+                and cr.qty <= permits[cr.permit_id].remaining_qty
+                and cg.qty <= resources.get((cg.actor, cg.target_id), 0)
             ]
-            if not feasible:
+            if not feasible_pairs:
                 break
-            winner = tie_rule.select_winner(feasible, state.tick)
-            pending_transfers.remove(winner)
-            assert winner.permit_id is not None and winner.counterparty is not None
-            permit = permits[winner.permit_id]
-            avail = resources.get((winner.actor, winner.target_id), 0)
-            resources[(winner.actor, winner.target_id)] = avail - winner.qty
-            credit_key = (winner.counterparty, winner.target_id)
-            incoming_credits[credit_key] = incoming_credits.get(credit_key, 0) + winner.qty
-            permits[winner.permit_id] = replace(
-                permit,
-                remaining_qty=permit.remaining_qty - winner.qty,
+            give_to_pair = {cg: (cg, cr) for cg, cr in feasible_pairs}
+            win_give = tie_rule.select_winner(tuple(give_to_pair.keys()), state.tick)
+            win_pair = give_to_pair[win_give]
+            pending_pairs.remove(win_pair)
+            wg, wr = win_pair
+            assert wg.permit_id is not None and wr.permit_id is not None
+
+            g_permit = permits[wg.permit_id]
+            r_permit = permits[wr.permit_id]
+            avail = resources.get((wg.actor, wg.target_id), 0)
+            resources[(wg.actor, wg.target_id)] = avail - wg.qty
+            credit_key = (wr.actor, wr.target_id)
+            incoming_credits[credit_key] = incoming_credits.get(credit_key, 0) + wg.qty
+            permits[wg.permit_id] = replace(g_permit, remaining_qty=g_permit.remaining_qty - wg.qty)
+            permits[wr.permit_id] = replace(r_permit, remaining_qty=r_permit.remaining_qty - wr.qty)
+
+            basis_suffix = (
+                f"bilateral:give_permit={wg.permit_id}(rem={permits[wg.permit_id].remaining_qty}),"
+                f"recv_permit={wr.permit_id}(rem={permits[wr.permit_id].remaining_qty})"
+            )
+            full_basis = (
+                basis_suffix
+                if len(cluster) == 1
+                else f"tie_rule={tie_rule.mode};contenders=[{contenders_str}];{basis_suffix}"
             )
             _record(
-                winner,
+                wg,
                 "committed",
-                committed_qty=winner.qty,
-                cost_paid=winner.cost,
-                visible_fact=f"transferred_qty={winner.qty}",
-                basis=(
-                    f"permit={winner.permit_id}:remaining={permit.remaining_qty - winner.qty}"
-                    if len(cluster) == 1
-                    else f"tie_rule={tie_rule.mode};contenders=[{transfer_contenders_str}];permit={winner.permit_id}:remaining={permit.remaining_qty - winner.qty}"
-                ),
+                committed_qty=wg.qty,
+                cost_paid=wg.cost,
+                visible_fact=f"gave_qty={wg.qty}",
+                basis=full_basis,
+            )
+            _record(
+                wr,
+                "committed",
+                committed_qty=wr.qty,
+                cost_paid=wr.cost,
+                visible_fact=f"received_qty={wr.qty}",
+                basis=full_basis,
             )
 
-        for loser in pending_transfers:
+        for lg, lr in pending_pairs:
+            conflict_basis = f"tie_rule={tie_rule.mode};contenders=[{contenders_str}]"
             _record(
-                loser,
+                lg,
                 "blocked_by_conflict",
                 visible_fact="stock_or_permit_exhausted_simultaneous_conflict",
-                basis=f"tie_rule={tie_rule.mode};contenders=[{transfer_contenders_str}]",
+                basis=conflict_basis,
+            )
+            _record(
+                lr,
+                "blocked_by_conflict",
+                visible_fact="stock_or_permit_exhausted_simultaneous_conflict",
+                basis=conflict_basis,
             )
 
     for credit_key, credit_qty in incoming_credits.items():
         resources[credit_key] = resources.get(credit_key, 0) + credit_qty
 
-    # Phase 3: Bridge arch conflict set (W1, W2, W4, W6) with permit qty verification & decrement.
+    # Phase 3: Bridge arch conflict set (W1, W2, W4, W6) with permit qty check & decrement.
     if slot_candidates:
         if state.slot_id in state.precondition_unknowns:
             reason = state.precondition_unknowns[state.slot_id]
@@ -803,7 +964,6 @@ def resolve_bridge_slot(
                     )
                     continue
 
-                # Live world state recheck (W2: true precedence never overridden by tie_rule)
                 if req.action == "lower_beam":
                     if occupying_boat is not None:
                         _record(
@@ -863,11 +1023,9 @@ def resolve_bridge_slot(
                         f"winner={winner.actor}:{winner.op_id};permit_remaining={permits[winner.permit_id].remaining_qty}"
                     ),
                 )
-
                 for loser in eligible_contenders:
                     if loser is winner:
                         continue
-                    # W4: Loser receives only slot unavailability, NEVER opponent identity!
                     _record(
                         loser,
                         "blocked_by_conflict",
@@ -912,10 +1070,7 @@ def free_recall_probability(
     hit_per_draw: float = 1.0 / 64.0,
     draws: int = 1,
 ) -> float:
-    """Reference free-recall formula from docs/continuity/reconsideration.md (R1).
-
-    Fixed rank > ``recallable_slots`` (e.g. rank 33) always has probability 0.0.
-    """
+    """Reference free-recall formula from docs/continuity/reconsideration.md (R1)."""
     _require_int(rank, "rank", min_value=1)
     _require_int(pool_size, "pool_size", min_value=1)
     _require_int(recallable_slots, "recallable_slots", min_value=0)
@@ -929,10 +1084,13 @@ def free_recall_probability(
 
 @dataclass(frozen=True)
 class ReconsiderationItem:
-    """Explicit owner-registered reconsideration opportunity (docs/continuity/reconsideration.md).
+    """Explicit owner-registered reconsideration opportunity (fail-closed continuity & triggers).
 
-    ``continuity_proven`` is fail-closed (defaults to ``None`` -> ``continuity_unproven``
-    unless explicitly verified as ``True``).
+    - ``allow_unverified_claim_trigger`` defaults fail-closed to ``False`` (hearsay alone
+      returns ``trigger_unverified_claim_only`` unless owner explicitly opted in).
+    - ``trigger_on_conflict`` defaults fail-closed to ``False`` (conflicting evidence
+      returns ``trigger_conflicting_evidence`` unless owner explicitly opted in to a
+      conflict-inspection alert).
     """
 
     item_id: str
@@ -946,6 +1104,8 @@ class ReconsiderationItem:
     window_end: int
     trigger_tick: int | None = None
     trigger_fact_key: str | None = None
+    allow_unverified_claim_trigger: bool = False
+    trigger_on_conflict: bool = False
     linked_permit_id: str | None = None
     state: str = "registered"
     satisfied_at: int | None = None
@@ -953,7 +1113,7 @@ class ReconsiderationItem:
     delivered_at: int | None = None
     noticed_at: int | None = None
     decided_at: int | None = None
-    decision_outcome: str | None = None  # "undecided" | "refused" | "re_agreed" | "deferred" | "cancelled_reminder"
+    decision_outcome: str | None = None
     delivered_revisions: frozenset[int] = frozenset()
     history_log: tuple[str, ...] = ()
     continuity_proven: bool | None = None
@@ -979,25 +1139,25 @@ class ReconsiderationItem:
         if self.trigger_kind == "epistemic_fact":
             if not isinstance(self.trigger_fact_key, str) or not self.trigger_fact_key.strip():
                 raise ValueError("epistemic_fact trigger requires a non-blank trigger_fact_key.")
-        if self.continuity_proven is not None and not isinstance(self.continuity_proven, bool):
+        if type(self.allow_unverified_claim_trigger) is not bool:
+            raise TypeError("allow_unverified_claim_trigger must be a bool.")
+        if type(self.trigger_on_conflict) is not bool:
+            raise TypeError("trigger_on_conflict must be a bool.")
+        if self.continuity_proven is not None and type(self.continuity_proven) is not bool:
             raise TypeError("continuity_proven must be bool or None.")
 
 
 @dataclass(frozen=True)
 class ReconsiderationResult:
-    """Result of one reconsideration registration, trigger/delivery, or owner decision step.
-
-    ``permit_granted`` is ALWAYS ``False`` across all paths (R7: reconsideration never
-    mints execution permits). ``execution_eligible`` reports whether a separately verified
-    fresh permit and undamaged physical resource allow downstream commit.
-    """
+    """Result of one reconsideration registration, trigger/delivery, or owner decision step."""
 
     item: ReconsiderationItem | None
     status: str
-    permit_granted: bool = False
+    permit_granted: bool = False  # Always False: reconsideration never mints permits (R7)
     execution_eligible: bool = False
     existing_permit_revoked: bool = False
     focus_acquired: bool = False
+    trigger_basis: str | None = None  # "time_window" | "direct_uncontested" | "unverified_claim" | "conflicting_evidence_alert"
     note: str = ""
 
 
@@ -1014,18 +1174,13 @@ def register_reconsideration(
     window_end: int,
     trigger_tick: int | None = None,
     trigger_fact_key: str | None = None,
+    allow_unverified_claim_trigger: bool = False,
+    trigger_on_conflict: bool = False,
     linked_permit_id: str | None = None,
     capacity_available: bool = True,
     continuity_proven: bool | None = None,
 ) -> ReconsiderationResult:
-    """Register a reconsideration item strictly on ``owner``'s explicit choice (R2, R5, R8).
-
-    - Validates clock_kind, trigger_kind, window bounds, and non-bool ints up front.
-    - Non-owner request (e.g. A suggesting to B) produces a plain suggestion, NOT an item (R2).
-    - Continuity provenance is fail-closed (defaults to ``None`` -> ``continuity_unproven``, R8).
-    - Capacity exhaustion records ``rejected_capacity`` distinctly (R5).
-    - Never mints a permit (``permit_granted=False``) and never revokes an independent permit.
-    """
+    """Register a reconsideration item strictly on ``owner``'s explicit choice (R2, R5, R8)."""
     if clock_kind not in _VALID_CLOCK_KINDS:
         raise ValueError(f"Invalid clock_kind {clock_kind!r}.")
     if trigger_kind not in _VALID_TRIGGER_KINDS:
@@ -1039,39 +1194,31 @@ def register_reconsideration(
     if trigger_kind == "epistemic_fact":
         if not isinstance(trigger_fact_key, str) or not trigger_fact_key.strip():
             raise ValueError("epistemic_fact trigger requires a non-blank trigger_fact_key.")
-    if not isinstance(capacity_available, bool):
+    if type(allow_unverified_claim_trigger) is not bool:
+        raise TypeError("allow_unverified_claim_trigger must be a bool.")
+    if type(trigger_on_conflict) is not bool:
+        raise TypeError("trigger_on_conflict must be a bool.")
+    if type(capacity_available) is not bool:
         raise TypeError("capacity_available must be a bool.")
-    if continuity_proven is not None and not isinstance(continuity_proven, bool):
+    if continuity_proven is not None and type(continuity_proven) is not bool:
         raise TypeError("continuity_proven must be bool or None.")
 
     if requester != owner:
         return ReconsiderationResult(
             item=None,
             status="plain_suggestion_only",
-            permit_granted=False,
-            execution_eligible=False,
-            existing_permit_revoked=False,
-            focus_acquired=False,
             note=f"requester={requester} cannot register reconsideration for owner={owner}",
         )
     if continuity_proven is not True:
         return ReconsiderationResult(
             item=None,
             status="continuity_unproven",
-            permit_granted=False,
-            execution_eligible=False,
-            existing_permit_revoked=False,
-            focus_acquired=False,
             note="cannot_register_private_reconsideration_without_continuity_basis",
         )
     if not capacity_available:
         return ReconsiderationResult(
             item=None,
             status="rejected_capacity",
-            permit_granted=False,
-            execution_eligible=False,
-            existing_permit_revoked=False,
-            focus_acquired=False,
             note="reconsideration_slot_capacity_exhausted",
         )
     item = ReconsiderationItem(
@@ -1086,19 +1233,138 @@ def register_reconsideration(
         window_end=window_end,
         trigger_tick=trigger_tick,
         trigger_fact_key=trigger_fact_key,
+        allow_unverified_claim_trigger=allow_unverified_claim_trigger,
+        trigger_on_conflict=trigger_on_conflict,
         linked_permit_id=linked_permit_id,
         state="registered",
         history_log=(f"registered:rev=1:basis={source_basis}",),
         continuity_proven=True,
     )
-    return ReconsiderationResult(
-        item=item,
-        status="registered",
-        permit_granted=False,
-        execution_eligible=False,
-        existing_permit_revoked=False,
-        focus_acquired=False,
+    return ReconsiderationResult(item=item, status="registered")
+
+
+def _evaluate_epistemic_trigger(
+    item: ReconsiderationItem,
+    exposure: EpistemicExposure | None,
+    now_clk: int,
+) -> tuple[bool, str, str | None]:
+    """Evaluate R3 epistemic trigger strictly without usurping individual belief (P0-1).
+
+    Returns ``(triggered, status_if_not_triggered_or_delivered, trigger_basis)``:
+    - ``direct_uncontested``: requires ``consensus_value is not UNKNOWN`` and ``bool(consensus_value)``,
+      backed by grounded non-future direct/receipt records at the LATEST direct tick (never
+      triggered by stale superseded observations or hidden conflicts).
+    - ``conflicting_evidence``: fail-closed ``trigger_conflicting_evidence`` by default; only
+      triggers as ``conflicting_evidence_alert`` when ``item.trigger_on_conflict=True``.
+    - ``claims_only_unverified``: fail-closed ``trigger_unverified_claim_only`` by default; only
+      triggers as ``unverified_claim`` when ``item.allow_unverified_claim_trigger=True`` and all
+      grounded non-future read claims agree on a truthy value.
+    """
+    if (
+        not isinstance(exposure, EpistemicExposure)
+        or exposure.entity != item.owner
+        or exposure.fact_key != item.trigger_fact_key
+        or not _is_strict_int(exposure.tick)
+        or exposure.tick < 0
+        or exposure.exposure_status == "no_exposure"
+    ):
+        return False, "trigger_unknown_or_unmet", None
+    if item.clock_kind == "world_tick" and exposure.tick > now_clk:
+        return False, "trigger_unknown_or_unmet", None
+
+    # Validate ALL direct observations, receipts, and read claims strictly (fail-closed on any malformed/future item).
+    valid_direct: list[tuple[int, Any]] = []
+    for obs in exposure.direct_observations:
+        if not (
+            isinstance(obs.event_id, str)
+            and obs.event_id.strip()
+            and _is_strict_int(obs.tick)
+            and 0 <= obs.tick <= exposure.tick
+            and (item.clock_kind != "world_tick" or obs.tick <= now_clk)
+            and obs.value is not UNKNOWN
+        ):
+            return False, "trigger_unknown_or_unmet", None
+        valid_direct.append((obs.tick, obs.value))
+    for rcpt in exposure.personal_receipts:
+        if not (
+            isinstance(rcpt.event_id, str)
+            and rcpt.event_id.strip()
+            and isinstance(rcpt.op_id, str)
+            and rcpt.op_id.strip()
+            and _is_strict_int(rcpt.tick)
+            and 0 <= rcpt.tick <= exposure.tick
+            and (item.clock_kind != "world_tick" or rcpt.tick <= now_clk)
+            and rcpt.value is not UNKNOWN
+        ):
+            return False, "trigger_unknown_or_unmet", None
+        valid_direct.append((rcpt.tick, rcpt.value))
+
+    valid_claims: list[Any] = []
+    for claim in exposure.received_claims:
+        if not (
+            isinstance(claim.event_id, str)
+            and claim.event_id.strip()
+            and isinstance(claim.speaker, str)
+            and claim.speaker.strip()
+            and isinstance(claim.msg_id, str)
+            and claim.msg_id.strip()
+            and _is_strict_int(claim.sent_tick)
+            and _is_strict_int(claim.delivered_tick)
+            and _is_strict_int(claim.read_tick)
+            and 0 <= claim.sent_tick <= claim.delivered_tick <= claim.read_tick <= exposure.tick
+            and (item.clock_kind != "world_tick" or claim.read_tick <= now_clk)
+            and claim.claim_value is not UNKNOWN
+        ):
+            return False, "trigger_unknown_or_unmet", None
+        valid_claims.append(claim.claim_value)
+
+    if not valid_direct and not valid_claims:
+        return False, "trigger_unknown_or_unmet", None
+
+    # Compute ground-truth structural conflict independently (defense-in-depth against forged status).
+    latest_direct_vals: list[Any] = []
+    direct_conflict = False
+    if valid_direct:
+        max_direct_tick = max(t for t, _ in valid_direct)
+        latest_direct_vals = [v for t, v in valid_direct if t == max_direct_tick]
+        direct_conflict = not _all_values_agree(latest_direct_vals)
+
+    claims_conflict = not _all_values_agree(valid_claims)
+    cross_conflict = (
+        bool(latest_direct_vals)
+        and not direct_conflict
+        and any(not _values_equal_strict(cv, latest_direct_vals[0]) for cv in valid_claims)
     )
+    effective_conflict = (
+        exposure.exposure_status == "conflicting_evidence"
+        or direct_conflict
+        or claims_conflict
+        or cross_conflict
+    )
+
+    if effective_conflict:
+        if item.trigger_on_conflict:
+            return True, "delivered", "conflicting_evidence_alert"
+        return False, "trigger_conflicting_evidence", None
+
+    if exposure.exposure_status == "direct_uncontested":
+        if (
+            not latest_direct_vals
+            or exposure.consensus_value is UNKNOWN
+            or not _values_equal_strict(latest_direct_vals[0], exposure.consensus_value)
+            or not bool(exposure.consensus_value)
+        ):
+            return False, "trigger_unknown_or_unmet", None
+        return True, "delivered", "direct_uncontested"
+
+    if exposure.exposure_status == "claims_only_unverified":
+        if not valid_claims or not bool(valid_claims[0]):
+            return False, "trigger_unknown_or_unmet", None
+        if item.allow_unverified_claim_trigger:
+            return True, "delivered", "unverified_claim"
+        return False, "trigger_unverified_claim_only", None
+
+    return False, "trigger_unknown_or_unmet", None
 
 
 def reconsideration_step(
@@ -1109,7 +1375,7 @@ def reconsideration_step(
     current_clock: int | None = None,
     clock_readings: Mapping[str, int] | None = None,
     incoming_revision: int | None = None,
-    epistemic_fact: FactStatus | None = None,
+    epistemic_exposure: EpistemicExposure | None = None,
     safety_priority_active: bool = False,
     new_window: tuple[int, int] | None = None,
     new_trigger_tick: int | None = None,
@@ -1118,17 +1384,7 @@ def reconsideration_step(
     fresh_permit_active: bool = False,
     resource_damaged: bool = False,
 ) -> ReconsiderationResult:
-    """Advance one explicit step on ``ReconsiderationItem`` (R1-R8).
-
-    - Uses ``_UNSET`` sentinel for ``continuity_proven`` so an explicit ``None`` masks
-      continuity and triggers ``continuity_unproven`` instead of inheriting ``True``.
-    - Enforces full provenance & temporal validity on ``epistemic_fact`` triggers (R3).
-    - Tightens state transitions: forbids re-noticing/re-deciding finalized items,
-      forbids ``cancel``/``reschedule``/``deliver`` after ``cancelled`` or ``decided``,
-      forbids ``deliver`` after ``missed_window``, and requires ``current_clock >= delivered_at``
-      for ``notice``.
-    - Keeps ``permit_granted=False`` across ALL paths and exposes ``execution_eligible``.
-    """
+    """Advance one explicit step on ``ReconsiderationItem`` (R1-R8)."""
     _ = cold_pool_rank  # Explicitly unused: registered reminders are invariant to cold-pool rank (R1).
 
     if not isinstance(safety_priority_active, bool):
@@ -1145,28 +1401,19 @@ def reconsideration_step(
             return ReconsiderationResult(
                 item=item,
                 status="clock_reading_unknown",
-                permit_granted=False,
-                execution_eligible=False,
-                existing_permit_revoked=False,
-                focus_acquired=False,
                 note=f"missing_clock_reading_for:{item.clock_kind}",
             )
-        resolved_clock = _require_int(
+        now_clk = _require_int(
             clock_readings[item.clock_kind], f"clock_readings[{item.clock_kind!r}]", min_value=0
         )
     elif current_clock is not None:
-        resolved_clock = _require_int(current_clock, "current_clock", min_value=0)
+        now_clk = _require_int(current_clock, "current_clock", min_value=0)
     else:
         return ReconsiderationResult(
             item=item,
             status="clock_reading_unknown",
-            permit_granted=False,
-            execution_eligible=False,
-            existing_permit_revoked=False,
-            focus_acquired=False,
             note="neither_current_clock_nor_clock_readings_provided",
         )
-    now_clk = resolved_clock
 
     if continuity_proven is _UNSET:
         effective_continuity = item.continuity_proven
@@ -1185,10 +1432,6 @@ def reconsideration_step(
         return ReconsiderationResult(
             item=marked,
             status="continuity_unproven",
-            permit_granted=False,
-            execution_eligible=False,
-            existing_permit_revoked=False,
-            focus_acquired=False,
             note="masked_or_missing_continuity_provenance_forbids_proxy_delivery_or_signing",
         )
 
@@ -1202,42 +1445,25 @@ def reconsideration_step(
             return ReconsiderationResult(
                 item=preserved,
                 status="stale_or_cancelled_rejected",
-                focus_acquired=False,
                 note="cancelled_item_ignores_delayed_delivery_and_keeps_history",
             )
         if item.state == "decided":
-            return ReconsiderationResult(
-                item=item,
-                status="already_decided_rejected",
-                focus_acquired=False,
-            )
+            return ReconsiderationResult(item=item, status="already_decided_rejected")
         if item.state == "missed_window":
-            return ReconsiderationResult(
-                item=item,
-                status="already_missed_window_rejected",
-                focus_acquired=False,
-            )
+            return ReconsiderationResult(item=item, status="already_missed_window_rejected")
         if rev != item.revision:
             preserved = replace(
                 item,
                 history_log=item.history_log
                 + (f"stale_revision_ignored:got={rev},cur={item.revision}@{now_clk}",),
             )
-            return ReconsiderationResult(
-                item=preserved,
-                status="stale_revision_rejected",
-                focus_acquired=False,
-            )
+            return ReconsiderationResult(item=preserved, status="stale_revision_rejected")
         if rev in item.delivered_revisions:
             deduped = replace(
                 item,
                 history_log=item.history_log + (f"duplicate_delivery_ignored:rev={rev}@{now_clk}",),
             )
-            return ReconsiderationResult(
-                item=deduped,
-                status="duplicate_ignored",
-                focus_acquired=False,
-            )
+            return ReconsiderationResult(item=deduped, status="duplicate_ignored")
         if now_clk > item.window_end:
             missed = replace(
                 item,
@@ -1248,71 +1474,40 @@ def reconsideration_step(
             return ReconsiderationResult(
                 item=missed,
                 status="missed_window",
-                focus_acquired=False,
                 note="clock_passed_window_end_no_auto_backfill",
             )
         if now_clk < item.window_start:
-            return ReconsiderationResult(
-                item=item,
-                status="not_yet_in_window",
-                focus_acquired=False,
-            )
+            return ReconsiderationResult(item=item, status="not_yet_in_window")
 
-        # Trigger verification (R3: epistemic_fact requires grounded, non-future owner knowledge!)
+        trigger_basis: str | None
         if item.trigger_kind == "time_window":
             t_req = item.window_start if item.trigger_tick is None else item.trigger_tick
             if now_clk < t_req:
-                return ReconsiderationResult(
-                    item=item,
-                    status="trigger_not_satisfied",
-                    focus_acquired=False,
-                )
+                return ReconsiderationResult(item=item, status="trigger_not_satisfied")
+            trigger_basis = "time_window"
         elif item.trigger_kind == "epistemic_fact":
-            fact_valid = (
-                epistemic_fact is not None
-                and epistemic_fact.entity == item.owner
-                and epistemic_fact.fact_key == item.trigger_fact_key
-                and epistemic_fact.state == "known"
-                and epistemic_fact.value is not UNKNOWN
-                and bool(epistemic_fact.value)
-                and epistemic_fact.known_since is not None
-                and _is_strict_int(epistemic_fact.known_since)
-                and epistemic_fact.known_since >= 0
-                and _is_strict_int(epistemic_fact.tick)
-                and epistemic_fact.known_since <= epistemic_fact.tick
-                and epistemic_fact.source_event_id is not None
-                and isinstance(epistemic_fact.source_event_id, str)
-                and bool(epistemic_fact.source_event_id.strip())
-                and epistemic_fact.source_kind in _VALID_EPISTEMIC_SOURCES
-            )
-            if fact_valid and item.clock_kind == "world_tick":
-                assert epistemic_fact is not None and epistemic_fact.known_since is not None
-                fact_valid = (
-                    epistemic_fact.tick <= now_clk and epistemic_fact.known_since <= now_clk
-                )
-            if not fact_valid:
+            ok, rej_status, trigger_basis = _evaluate_epistemic_trigger(item, epistemic_exposure, now_clk)
+            if not ok:
                 return ReconsiderationResult(
                     item=item,
-                    status="trigger_unknown_or_unmet",
-                    focus_acquired=False,
-                    note="owner_lacks_grounded_non_future_knowledge_of_trigger_fact",
+                    status=rej_status,
+                    note=f"epistemic_trigger_not_fired:{rej_status}",
                 )
         else:
             raise ValueError(f"Unsupported trigger_kind: {item.trigger_kind!r}")
 
-        # Safety / hazard avoidance always preempts ordinary reminder delivery (R5).
         if safety_priority_active:
             deferred = replace(
                 item,
                 state="deferred_safety",
                 satisfied_at=item.satisfied_at if item.satisfied_at is not None else now_clk,
                 delivery_attempts=item.delivery_attempts + (now_clk,),
-                history_log=item.history_log + (f"deferred_safety:rev={rev}@{now_clk}",),
+                history_log=item.history_log + (f"deferred_safety:rev={rev}:basis={trigger_basis}@{now_clk}",),
             )
             return ReconsiderationResult(
                 item=deferred,
                 status="deferred_safety",
-                focus_acquired=False,
+                trigger_basis=trigger_basis,
                 note="safety_avoidance_takes_priority",
             )
 
@@ -1323,67 +1518,31 @@ def reconsideration_step(
             delivery_attempts=item.delivery_attempts + (now_clk,),
             delivered_at=now_clk,
             delivered_revisions=item.delivered_revisions | {rev},
-            history_log=item.history_log + (f"delivered:rev={rev}@{now_clk}",),
+            history_log=item.history_log + (f"delivered:rev={rev}:basis={trigger_basis}@{now_clk}",),
         )
-        return ReconsiderationResult(
-            item=delivered,
-            status="delivered",
-            permit_granted=False,
-            execution_eligible=False,
-            existing_permit_revoked=False,
-            focus_acquired=False,
-        )
+        return ReconsiderationResult(item=delivered, status="delivered", trigger_basis=trigger_basis)
 
-    # All subsequent actions require the owner themselves!
     if actor != item.owner:
         return ReconsiderationResult(
             item=item,
             status="unauthorized_actor",
-            permit_granted=False,
-            execution_eligible=False,
-            existing_permit_revoked=False,
-            focus_acquired=False,
             note=f"actor={actor} cannot act on owner={item.owner}'s reconsideration item",
         )
 
     if action == "notice":
         rev = item.revision if incoming_revision is None else incoming_revision
         if item.state == "cancelled" or rev != item.revision:
-            return ReconsiderationResult(
-                item=item,
-                status="stale_or_cancelled_rejected",
-                focus_acquired=False,
-            )
+            return ReconsiderationResult(item=item, status="stale_or_cancelled_rejected")
         if item.state == "decided":
-            return ReconsiderationResult(
-                item=item,
-                status="already_decided_rejected",
-                focus_acquired=False,
-            )
+            return ReconsiderationResult(item=item, status="already_decided_rejected")
         if item.state == "noticed":
-            return ReconsiderationResult(
-                item=item,
-                status="already_noticed",
-                focus_acquired=False,
-            )
+            return ReconsiderationResult(item=item, status="already_noticed")
         if item.state == "missed_window":
-            return ReconsiderationResult(
-                item=item,
-                status="already_missed_window_rejected",
-                focus_acquired=False,
-            )
+            return ReconsiderationResult(item=item, status="already_missed_window_rejected")
         if item.state not in {"delivered", "deferred_safety"} or rev not in item.delivered_revisions:
-            return ReconsiderationResult(
-                item=item,
-                status="not_delivered_yet",
-                focus_acquired=False,
-            )
+            return ReconsiderationResult(item=item, status="not_delivered_yet")
         if item.delivered_at is None or now_clk < item.delivered_at:
-            return ReconsiderationResult(
-                item=item,
-                status="notice_before_delivery_rejected",
-                focus_acquired=False,
-            )
+            return ReconsiderationResult(item=item, status="notice_before_delivery_rejected")
         if safety_priority_active:
             return ReconsiderationResult(
                 item=replace(
@@ -1392,7 +1551,6 @@ def reconsideration_step(
                     history_log=item.history_log + (f"notice_deferred_safety@{now_clk}",),
                 ),
                 status="deferred_safety",
-                focus_acquired=False,
             )
         if now_clk > item.window_end:
             return ReconsiderationResult(
@@ -1402,7 +1560,6 @@ def reconsideration_step(
                     history_log=item.history_log + (f"notice_missed_window@{now_clk}",),
                 ),
                 status="missed_window",
-                focus_acquired=False,
             )
         noticed = replace(
             item,
@@ -1410,28 +1567,13 @@ def reconsideration_step(
             noticed_at=now_clk,
             history_log=item.history_log + (f"noticed:rev={rev}@{now_clk}",),
         )
-        return ReconsiderationResult(
-            item=noticed,
-            status="noticed",
-            permit_granted=False,
-            execution_eligible=False,
-            existing_permit_revoked=False,
-            focus_acquired=True,
-        )
+        return ReconsiderationResult(item=noticed, status="noticed", focus_acquired=True)
 
     if action == "cancel":
         if item.state == "cancelled":
-            return ReconsiderationResult(
-                item=item,
-                status="stale_or_cancelled_rejected",
-                focus_acquired=False,
-            )
+            return ReconsiderationResult(item=item, status="stale_or_cancelled_rejected")
         if item.state == "decided":
-            return ReconsiderationResult(
-                item=item,
-                status="already_decided_rejected",
-                focus_acquired=False,
-            )
+            return ReconsiderationResult(item=item, status="already_decided_rejected")
         cancelled = replace(
             item,
             state="cancelled",
@@ -1442,26 +1584,14 @@ def reconsideration_step(
         return ReconsiderationResult(
             item=cancelled,
             status="cancelled",
-            permit_granted=False,
-            execution_eligible=False,
-            existing_permit_revoked=False,
-            focus_acquired=False,
             note="reminder_cancelled_without_revoking_independent_permit_or_erasing_history",
         )
 
     if action == "reschedule":
         if item.state == "cancelled":
-            return ReconsiderationResult(
-                item=item,
-                status="stale_or_cancelled_rejected",
-                focus_acquired=False,
-            )
+            return ReconsiderationResult(item=item, status="stale_or_cancelled_rejected")
         if item.state == "decided":
-            return ReconsiderationResult(
-                item=item,
-                status="already_decided_rejected",
-                focus_acquired=False,
-            )
+            return ReconsiderationResult(item=item, status="already_decided_rejected")
         if new_window is None or len(new_window) != 2:
             raise ValueError("reschedule requires new_window=(start, end).")
         w_start = _require_int(new_window[0], "new_window[0]", min_value=0)
@@ -1471,54 +1601,38 @@ def reconsideration_step(
         if new_trigger_tick is not None:
             _require_int(new_trigger_tick, "new_trigger_tick", min_value=0)
         next_rev = item.revision + 1
+        resolved_trigger_tick = (
+            new_trigger_tick
+            if new_trigger_tick is not None
+            else (None if item.trigger_kind == "epistemic_fact" else w_start)
+        )
         rescheduled = replace(
             item,
             revision=next_rev,
             window_start=w_start,
             window_end=w_end,
-            trigger_tick=new_trigger_tick if new_trigger_tick is not None else w_start,
+            trigger_tick=resolved_trigger_tick,
             state="registered",
             decision_outcome="deferred",
             history_log=item.history_log
             + (f"rescheduled:rev={next_rev}:window={(w_start, w_end)}@{now_clk}",),
         )
-        return ReconsiderationResult(
-            item=rescheduled,
-            status="rescheduled",
-            permit_granted=False,
-            execution_eligible=False,
-            existing_permit_revoked=False,
-            focus_acquired=False,
-        )
+        return ReconsiderationResult(item=rescheduled, status="rescheduled")
 
     if action in {"decide_undecided", "decide_refuse", "decide_re_agree"}:
         if item.state == "cancelled":
-            return ReconsiderationResult(
-                item=item,
-                status="stale_or_cancelled_rejected",
-                focus_acquired=False,
-            )
+            return ReconsiderationResult(item=item, status="stale_or_cancelled_rejected")
         if item.state == "decided":
-            return ReconsiderationResult(
-                item=item,
-                status="already_decided_rejected",
-                focus_acquired=False,
-            )
+            return ReconsiderationResult(item=item, status="already_decided_rejected")
         if item.state != "noticed":
             return ReconsiderationResult(
                 item=item,
                 status="must_notice_before_reconsideration_decision",
-                permit_granted=False,
-                execution_eligible=False,
-                focus_acquired=False,
             )
         if item.noticed_at is not None and now_clk < item.noticed_at:
             return ReconsiderationResult(
                 item=item,
                 status="decide_before_notice_rejected",
-                permit_granted=False,
-                execution_eligible=False,
-                focus_acquired=False,
                 note=f"decision_clock={now_clk}_precedes_noticed_at={item.noticed_at}",
             )
 
@@ -1530,14 +1644,7 @@ def reconsideration_step(
                 decision_outcome="undecided",
                 history_log=item.history_log + (f"decided:undecided@{now_clk}",),
             )
-            return ReconsiderationResult(
-                item=updated,
-                status="kept_undecided",
-                permit_granted=False,
-                execution_eligible=False,
-                existing_permit_revoked=False,
-                focus_acquired=True,
-            )
+            return ReconsiderationResult(item=updated, status="kept_undecided", focus_acquired=True)
 
         if action == "decide_refuse":
             updated = replace(
@@ -1547,18 +1654,8 @@ def reconsideration_step(
                 decision_outcome="refused",
                 history_log=item.history_log + (f"decided:refused@{now_clk}",),
             )
-            return ReconsiderationResult(
-                item=updated,
-                status="refused",
-                permit_granted=False,
-                execution_eligible=False,
-                existing_permit_revoked=False,
-                focus_acquired=True,
-            )
+            return ReconsiderationResult(item=updated, status="refused", focus_acquired=True)
 
-        # decide_re_agree (R7):
-        # Reconsideration NEVER mints a permit (permit_granted=False always).
-        # Owner's stance becomes re_agreed, NEVER rewritten as refused even if damaged.
         updated = replace(
             item,
             state="decided",
@@ -1570,9 +1667,6 @@ def reconsideration_step(
             return ReconsiderationResult(
                 item=updated,
                 status="re_agreed_requires_fresh_permit",
-                permit_granted=False,
-                execution_eligible=False,
-                existing_permit_revoked=False,
                 focus_acquired=True,
                 note="decision_recorded_but_separate_permit_still_required",
             )
@@ -1580,9 +1674,6 @@ def reconsideration_step(
             return ReconsiderationResult(
                 item=updated,
                 status="blocked_resource_damaged",
-                permit_granted=False,
-                execution_eligible=False,
-                existing_permit_revoked=False,
                 focus_acquired=True,
                 note="physical_damage_blocked_execution_owner_decision_remains_re_agreed",
             )
@@ -1591,7 +1682,6 @@ def reconsideration_step(
             status="re_agreed_and_eligible",
             permit_granted=False,
             execution_eligible=True,
-            existing_permit_revoked=False,
             focus_acquired=True,
             note="separate_fresh_permit_verified_reconsideration_does_not_mint_permits",
         )
@@ -1609,24 +1699,56 @@ def audit_reconsideration_coverage(
 
 
 # ---------------------------------------------------------------------------
-# Part 3: Conservative Causal Event-Horizon (world-cases.md + sleep.md)
+# Part 3: Fail-Closed Conservative Event-Horizon (world-cases.md, sleep.md, 4B)
 # ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
-class CausalSource:
-    """One registered causal source capable of affecting world or body state.
+class HorizonCoverageCertificate:
+    """Mandatory fail-closed coverage certificate required by ``safe_skip_until`` (Problem 4B).
 
-    - ``scope_id=None`` or blank whitespace indicates the impact scope itself is unknown
-      -> forces global tick-by-tick fallback (cannot localize risk).
-    - ``earliest_tick=None`` indicates no safe earliest-effect bound is known -> forces
-      tick-by-tick fallback.
-    - ``requires_observer=False`` sources (weather, basin overflow, warming-gear drain,
-      independent downstream devices) are NEVER ignored even when no entity is watching.
+    Has ZERO fail-open defaults:
+    - ``world_roster`` must be non-empty and list EVERY world entity (including distant
+      silent/unvisited entities).
+    - ``covered_entities`` must be a superset of ``world_roster``.
+    - ``environment_clocks_covered`` and ``in_flight_channels_covered`` must both be ``True``.
+    - ``zero_pending_sources_attested`` defaults fail-closed to ``False`` and must be
+      explicitly ``True`` whenever ``causal_sources`` is empty.
     """
 
+    world_roster: frozenset[str]
+    covered_entities: frozenset[str]
+    environment_clocks_covered: bool
+    in_flight_channels_covered: bool
+    zero_pending_sources_attested: bool = False
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.world_roster, frozenset):
+            raise TypeError("world_roster must be a frozenset[str].")
+        if not isinstance(self.covered_entities, frozenset):
+            raise TypeError("covered_entities must be a frozenset[str].")
+        for label, group in (
+            ("world_roster", self.world_roster),
+            ("covered_entities", self.covered_entities),
+        ):
+            for entry in group:
+                if not isinstance(entry, str) or not entry.strip():
+                    raise ValueError(f"{label} entries must be non-blank strings.")
+        for fname in (
+            "environment_clocks_covered",
+            "in_flight_channels_covered",
+            "zero_pending_sources_attested",
+        ):
+            if not isinstance(getattr(self, fname), bool):
+                raise TypeError(f"{fname} must be a bool.")
+
+
+@dataclass(frozen=True)
+class CausalSource:
+    """One registered causal source capable of affecting world or body state."""
+
     source_id: str
-    category: str  # region_env | object_timer | body_internal | in_flight_message | permit_expiry | pending_revocation | downstream_device | observer_schedule
+    category: str
     scope_id: str | None
     earliest_tick: int | None
     requires_observer: bool = False
@@ -1659,6 +1781,52 @@ class SkipVerdict:
     unknown_scope_sources: tuple[CausalSource, ...]
     reason: str
     horizon_checks_cost: int
+    uncovered_entities: tuple[str, ...] = ()
+
+
+def _validate_causal_source_runtime(src: object) -> CausalSource:
+    """Defensively validate a ``CausalSource`` instance against duck-typing or ``__new__`` bypasses."""
+    if not isinstance(src, CausalSource):
+        raise TypeError(f"causal_sources entries must be CausalSource instances, got {type(src).__name__}.")
+    sid = getattr(src, "source_id", _UNSET)
+    cat = getattr(src, "category", _UNSET)
+    scope = getattr(src, "scope_id", _UNSET)
+    et = getattr(src, "earliest_tick", _UNSET)
+    req_obs = getattr(src, "requires_observer", _UNSET)
+    if type(sid) is not str or not sid.strip():
+        raise ValueError("CausalSource.source_id must be a non-blank str.")
+    if type(cat) is not str or not cat.strip():
+        raise ValueError("CausalSource.category must be a non-blank str.")
+    if scope is not None and type(scope) is not str:
+        raise TypeError("CausalSource.scope_id must be str or None.")
+    if et is not None and (type(et) is not int or et < 0):
+        raise TypeError(f"CausalSource.earliest_tick must be a non-negative non-bool int or None, got {et!r}.")
+    if type(req_obs) is not bool:
+        raise TypeError("CausalSource.requires_observer must be a bool.")
+    return src
+
+
+def _is_valid_coverage_certificate(coverage: object) -> tuple[bool, str]:
+    """Defensively verify ``HorizonCoverageCertificate`` invariants even if ``__post_init__`` was bypassed."""
+    if not isinstance(coverage, HorizonCoverageCertificate):
+        return False, "invalid_coverage_certificate"
+    roster = getattr(coverage, "world_roster", _UNSET)
+    covered = getattr(coverage, "covered_entities", _UNSET)
+    env_ok = getattr(coverage, "environment_clocks_covered", _UNSET)
+    chan_ok = getattr(coverage, "in_flight_channels_covered", _UNSET)
+    zero_ok = getattr(coverage, "zero_pending_sources_attested", _UNSET)
+
+    if type(roster) is not frozenset or type(covered) is not frozenset:
+        return False, "invalid_coverage_certificate"
+    if any(type(e) is not str or not e.strip() for e in roster):
+        return False, "invalid_coverage_certificate"
+    if any(type(e) is not str or not e.strip() for e in covered):
+        return False, "invalid_coverage_certificate"
+    if type(env_ok) is not bool or type(chan_ok) is not bool or type(zero_ok) is not bool:
+        return False, "invalid_coverage_certificate"
+    if not roster:
+        return False, "empty_world_roster"
+    return True, "valid"
 
 
 def safe_skip_until(
@@ -1666,49 +1834,65 @@ def safe_skip_until(
     target_tick: int,
     causal_sources: Sequence[CausalSource],
     *,
-    coverage_complete: bool = True,
+    coverage: HorizonCoverageCertificate | None = None,
 ) -> SkipVerdict:
-    """Compute the conservative earliest-event horizon before skipping time.
+    """Compute the fail-closed conservative earliest-event horizon (Problem 4B, P1-2).
 
-    Priority order (strictly conservative):
-    0. Validate all inputs (non-bool ints >= 0, ``coverage_complete`` is ``bool``).
-    1. Check for ANY overdue source (``earliest_tick is not None and earliest_tick <= now_tick``)
-       BEFORE ``target_tick == now_tick`` and BEFORE any uncertainty fallback, so overdue
-       events are NEVER skipped past to ``now_tick + 1``.
-    2. Handle zero span (``target_tick == now_tick``) once no overdue source exists.
-    3. If ``coverage_complete`` is False -> refuse skip, fall back to ``now_tick + 1``.
-    4. If ANY source has ``scope_id is None`` or blank whitespace -> fall back globally to ``now_tick + 1``.
-    5. If ANY source has ``earliest_tick is None`` -> fall back to ``now_tick + 1``.
-    6. If ANY source has ``now_tick < earliest_tick < target_tick`` -> stop at ``min(earliest_tick)``
-       and return every blocking source.
-    7. Only when ALL sources are covered, scoped, bounded, and satisfy
-       ``earliest_tick >= target_tick`` may simulation skip directly to ``target_tick``.
+    Priority order:
+    0. Strict input validation (non-bool ints >= 0; every item in ``causal_sources`` is a
+       valid ``CausalSource``; ``coverage`` is a ``HorizonCoverageCertificate`` or ``None``).
+    1. Overdue causal sources (``earliest_tick <= now_tick``) ALWAYS stop at ``now_tick``
+       before zero-span and before every coverage/uncertainty fallback.
+    2. Zero span (``target_tick == now_tick``) when no overdue source exists.
+    3. Fail-closed ``HorizonCoverageCertificate`` verification (defensive against
+       ``object.__new__`` bypasses):
+       - missing certificate -> ``missing_coverage_certificate``;
+       - forged/malformed certificate fields -> ``invalid_coverage_certificate``;
+       - empty ``world_roster`` -> ``empty_world_roster``;
+       - any entity in ``world_roster - covered_entities`` -> ``uncovered_world_entities``;
+       - ``not environment_clocks_covered`` -> ``uncovered_environment_clocks``;
+       - ``not in_flight_channels_covered`` -> ``uncovered_in_flight_channels``;
+       - empty ``causal_sources`` without ``zero_pending_sources_attested=True`` ->
+         ``unattested_empty_sources``.
+    4. Unknown/blank impact scope -> global ``fallback_tick_by_tick``.
+    5. Unknown earliest-tick bound -> ``fallback_tick_by_tick``.
+    6. Known earlier blocking source (``< target_tick``) -> ``stop_at_horizon`` at min tick.
+    7. All covered, attested, scoped, and bounded ``>= target_tick`` -> ``skip_to_target``.
     """
     _require_int(now_tick, "now_tick", min_value=0)
     _require_int(target_tick, "target_tick", min_value=0)
-    if not isinstance(coverage_complete, bool):
-        raise TypeError(f"coverage_complete must be a bool, got {type(coverage_complete).__name__}")
+    if coverage is not None and not isinstance(coverage, HorizonCoverageCertificate):
+        raise TypeError("coverage must be a HorizonCoverageCertificate or None.")
     if target_tick < now_tick:
         raise ValueError(f"target_tick ({target_tick}) cannot precede now_tick ({now_tick}).")
 
-    checks_cost = len(causal_sources)
+    validated_sources = tuple(_validate_causal_source_runtime(s) for s in causal_sources)
+    checks_cost = len(validated_sources)
     unknown_scope = tuple(
         sorted(
-            (s for s in causal_sources if s.scope_id is None or not s.scope_id.strip()),
+            (s for s in validated_sources if s.scope_id is None or not s.scope_id.strip()),
             key=lambda s: s.source_id,
         )
     )
     unknown_bound = tuple(
-        sorted((s for s in causal_sources if s.earliest_tick is None), key=lambda s: s.source_id)
+        sorted((s for s in validated_sources if s.earliest_tick is None), key=lambda s: s.source_id)
     )
     overdue = tuple(
         sorted(
-            (s for s in causal_sources if s.earliest_tick is not None and s.earliest_tick <= now_tick),
+            (s for s in validated_sources if s.earliest_tick is not None and s.earliest_tick <= now_tick),
             key=lambda s: (s.earliest_tick if s.earliest_tick is not None else -1, s.source_id),
         )
     )
 
-    # 1. Overdue sources ALWAYS stop at now_tick before any skip or uncertainty fallback!
+    cert_valid, cert_err = (
+        _is_valid_coverage_certificate(coverage) if coverage is not None else (False, "missing_coverage_certificate")
+    )
+    uncovered = (
+        tuple(sorted(coverage.world_roster - coverage.covered_entities))
+        if (coverage is not None and cert_valid)
+        else ()
+    )
+
     if overdue:
         return SkipVerdict(
             now_tick=now_tick,
@@ -1721,9 +1905,9 @@ def safe_skip_until(
             unknown_scope_sources=unknown_scope,
             reason="overdue_causal_source",
             horizon_checks_cost=checks_cost,
+            uncovered_entities=uncovered,
         )
 
-    # 2. Zero span with no overdue sources.
     if target_tick == now_tick:
         return SkipVerdict(
             now_tick=now_tick,
@@ -1736,56 +1920,42 @@ def safe_skip_until(
             unknown_scope_sources=unknown_scope,
             reason="zero_span",
             horizon_checks_cost=checks_cost,
+            uncovered_entities=uncovered,
         )
 
-    # 3. Incomplete coverage -> fallback tick-by-tick.
-    if not coverage_complete:
+    def _fallback(reason: str, blocking: Sequence[CausalSource] = ()) -> SkipVerdict:
         return SkipVerdict(
             now_tick=now_tick,
             target_tick=target_tick,
             can_skip_to_target=False,
             safe_next_tick=now_tick + 1,
             mode="fallback_tick_by_tick",
-            blocking_sources=tuple(sorted(causal_sources, key=lambda s: s.source_id)),
+            blocking_sources=tuple(blocking),
             unknown_bound_sources=unknown_bound,
             unknown_scope_sources=unknown_scope,
-            reason="incomplete_source_coverage",
+            reason=reason,
             horizon_checks_cost=checks_cost,
+            uncovered_entities=uncovered,
         )
 
-    # 4. Unknown or blank impact scope -> cannot localize risk, fallback globally.
+    if not cert_valid:
+        return _fallback(cert_err, sorted(validated_sources, key=lambda s: s.source_id))
+    assert coverage is not None
+    if uncovered:
+        return _fallback("uncovered_world_entities", sorted(validated_sources, key=lambda s: s.source_id))
+    if not coverage.environment_clocks_covered:
+        return _fallback("uncovered_environment_clocks", sorted(validated_sources, key=lambda s: s.source_id))
+    if not coverage.in_flight_channels_covered:
+        return _fallback("uncovered_in_flight_channels", sorted(validated_sources, key=lambda s: s.source_id))
+    if not validated_sources and not coverage.zero_pending_sources_attested:
+        return _fallback("unattested_empty_sources")
     if unknown_scope:
-        return SkipVerdict(
-            now_tick=now_tick,
-            target_tick=target_tick,
-            can_skip_to_target=False,
-            safe_next_tick=now_tick + 1,
-            mode="fallback_tick_by_tick",
-            blocking_sources=unknown_scope,
-            unknown_bound_sources=unknown_bound,
-            unknown_scope_sources=unknown_scope,
-            reason="unknown_impact_scope_cannot_localize",
-            horizon_checks_cost=checks_cost,
-        )
-
-    # 5. Unknown earliest-tick bound -> fallback tick-by-tick.
+        return _fallback("unknown_impact_scope_cannot_localize", unknown_scope)
     if unknown_bound:
-        return SkipVerdict(
-            now_tick=now_tick,
-            target_tick=target_tick,
-            can_skip_to_target=False,
-            safe_next_tick=now_tick + 1,
-            mode="fallback_tick_by_tick",
-            blocking_sources=unknown_bound,
-            unknown_bound_sources=unknown_bound,
-            unknown_scope_sources=(),
-            reason="unknown_earliest_tick_bound",
-            horizon_checks_cost=checks_cost,
-        )
+        return _fallback("unknown_earliest_tick_bound", unknown_bound)
 
-    # 6. Known blocking sources strictly before target_tick.
     blocking = sorted(
-        (s for s in causal_sources if s.earliest_tick is not None and s.earliest_tick < target_tick),
+        (s for s in validated_sources if s.earliest_tick is not None and s.earliest_tick < target_tick),
         key=lambda s: (s.earliest_tick if s.earliest_tick is not None else -1, s.source_id),
     )
     if blocking:
@@ -1804,7 +1974,6 @@ def safe_skip_until(
             horizon_checks_cost=checks_cost,
         )
 
-    # 7. Safe skip directly to target_tick.
     return SkipVerdict(
         now_tick=now_tick,
         target_tick=target_tick,
@@ -1828,7 +1997,7 @@ def safe_skip_until(
 class OvernightBasinOutcome:
     """Observable results for the ``research/b02/sleep.md`` overnight basin counterexample."""
 
-    mode: str  # "tick_by_tick" | "conservative_horizon" | "naive_dawn_lazy"
+    mode: str
     wood_wet_at_inspection: bool | None
     wood_wet_at_dawn: bool
     drain_triggered_at: int | None
@@ -1844,6 +2013,8 @@ def evaluate_overnight_basin(
     dawn_tick: int,
     drain_device_enabled: bool = False,
     mode: str = "conservative_horizon",
+    world_roster: frozenset[str] = frozenset({"e_a", "e_b", "e_c_downstream"}),
+    covered_entities: frozenset[str] | None = None,
 ) -> OvernightBasinOutcome:
     """Pure physical-environment evaluator for the ``sleep.md`` basin overflow scenario."""
     _require_int(start_tick, "start_tick", min_value=0)
@@ -1851,7 +2022,7 @@ def evaluate_overnight_basin(
     _require_int(dawn_tick, "dawn_tick", min_value=0)
     if inspection_tick is not None:
         _require_int(inspection_tick, "inspection_tick", min_value=0)
-    if not (start_tick <= dawn_tick):
+    if start_tick > dawn_tick:
         raise ValueError("start_tick must be <= dawn_tick")
 
     if mode == "naive_dawn_lazy":
@@ -1897,6 +2068,7 @@ def evaluate_overnight_basin(
         )
 
     if mode == "conservative_horizon":
+        actual_covered = world_roster if covered_entities is None else covered_entities
         cur = start_tick
         overflow_done = False
         inspection_done = inspection_tick is None
@@ -1920,7 +2092,6 @@ def evaluate_overnight_basin(
                         scope_id="roof_store",
                         earliest_tick=overflow_tick,
                         requires_observer=False,
-                        description="Water basin reaches capacity and wets wood",
                     )
                 )
             if drain_device_enabled and drain_triggered_at is None:
@@ -1931,7 +2102,6 @@ def evaluate_overnight_basin(
                         scope_id="downstream_channel",
                         earliest_tick=overflow_tick,
                         requires_observer=False,
-                        description="Unobserved moisture sensor triggers downstream drain",
                     )
                 )
             if not inspection_done and inspection_tick is not None:
@@ -1942,11 +2112,17 @@ def evaluate_overnight_basin(
                         scope_id="roof_store",
                         earliest_tick=inspection_tick,
                         requires_observer=True,
-                        description="Scheduled pre-dawn wood dryness check",
                     )
                 )
 
-            verdict = safe_skip_until(cur, dawn_tick, sources, coverage_complete=True)
+            cert = HorizonCoverageCertificate(
+                world_roster=world_roster,
+                covered_entities=actual_covered,
+                environment_clocks_covered=True,
+                in_flight_channels_covered=True,
+                zero_pending_sources_attested=not sources,
+            )
+            verdict = safe_skip_until(cur, dawn_tick, sources, coverage=cert)
             checks += verdict.horizon_checks_cost
             nxt = verdict.safe_next_tick
             if nxt <= cur:
@@ -1973,11 +2149,7 @@ def evaluate_overnight_basin(
 
 @dataclass(frozen=True)
 class WarmingGearOutcome:
-    """Result of the ``research/b02/sleep.md`` S3 internal-depletion counterexample.
-
-    Strictly models physical/protective threshold timing; ``delivery_decision`` is
-    always ``UNKNOWN`` (protection never decides delivery on the entity's behalf).
-    """
+    """Result of the ``research/b02/sleep.md`` S3 internal-depletion counterexample."""
 
     verdict_mode: str
     stopped_tick: int
@@ -2008,10 +2180,17 @@ def evaluate_warming_gear(
             scope_id="body_thermal",
             earliest_tick=deplete_tick,
             requires_observer=False,
-            description="Internal warming-gear charge reaches protective threshold",
         ),
     )
-    verdict = safe_skip_until(sleep_start_tick, dawn_tick, sources, coverage_complete=True)
+    roster = frozenset({"e_sleeper", "e_downstream"})
+    cert = HorizonCoverageCertificate(
+        world_roster=roster,
+        covered_entities=roster,
+        environment_clocks_covered=True,
+        in_flight_channels_covered=True,
+        zero_pending_sources_attested=False,
+    )
+    verdict = safe_skip_until(sleep_start_tick, dawn_tick, sources, coverage=cert)
 
     if verdict.mode == "fallback_tick_by_tick":
         return WarmingGearOutcome(
@@ -2023,16 +2202,15 @@ def evaluate_warming_gear(
             delivery_decision=UNKNOWN,
         )
 
-    if verdict.can_skip_to_target:
-        if deplete_tick is not None and deplete_tick > dawn_tick:
-            return WarmingGearOutcome(
-                verdict_mode=verdict.mode,
-                stopped_tick=dawn_tick,
-                backup_heat_available_at_depletion=dawn_tick <= backup_heat_end_tick,
-                protection_triggered=False,
-                avoided_freeze=True,
-                delivery_decision=UNKNOWN,
-            )
+    if verdict.can_skip_to_target and deplete_tick is not None and deplete_tick > dawn_tick:
+        return WarmingGearOutcome(
+            verdict_mode=verdict.mode,
+            stopped_tick=dawn_tick,
+            backup_heat_available_at_depletion=dawn_tick <= backup_heat_end_tick,
+            protection_triggered=False,
+            avoided_freeze=True,
+            delivery_decision=UNKNOWN,
+        )
 
     stop_t = verdict.safe_next_tick
     backup_ok = stop_t <= backup_heat_end_tick
@@ -2063,18 +2241,16 @@ def compare_horizon_vs_tick_by_tick(
     end_tick: int,
     causal_sources: Sequence[CausalSource],
     *,
-    coverage_complete: bool = True,
+    coverage: HorizonCoverageCertificate | None = None,
 ) -> HorizonCostReport:
-    """Measure exact stepping and bound-check overhead across ``[start_tick, end_tick]``.
+    """Measure stepping and bound-check overhead under an explicit coverage certificate.
 
-    Conservatively requires BOTH ``horizon_steps < span_ticks`` AND
-    ``horizon_source_checks < span_ticks`` (with zero tick-by-tick fallbacks) to
-    claim ``saves_work=True`` — directly aligning with ``world-cases.md`` and ``sleep.md``.
+    Requires an explicit ``HorizonCoverageCertificate`` (no fail-open default).
     """
     _require_int(start_tick, "start_tick", min_value=0)
     _require_int(end_tick, "end_tick", min_value=0)
-    if not isinstance(coverage_complete, bool):
-        raise TypeError("coverage_complete must be a bool.")
+    if coverage is not None and not isinstance(coverage, HorizonCoverageCertificate):
+        raise TypeError("coverage must be a HorizonCoverageCertificate or None.")
     if end_tick < start_tick:
         raise ValueError("end_tick must be >= start_tick")
     span = end_tick - start_tick
@@ -2097,7 +2273,7 @@ def compare_horizon_vs_tick_by_tick(
     for _ in range(span + 1):
         if cur >= end_tick:
             break
-        verdict = safe_skip_until(cur, end_tick, active, coverage_complete=coverage_complete)
+        verdict = safe_skip_until(cur, end_tick, active, coverage=coverage)
         h_steps += 1
         h_checks += verdict.horizon_checks_cost
         if verdict.mode == "fallback_tick_by_tick":
@@ -2106,7 +2282,6 @@ def compare_horizon_vs_tick_by_tick(
             continue
         nxt = verdict.safe_next_tick
         if nxt <= cur:
-            # Consume overdue sources at cur, then advance 1 tick if still needed.
             active = [s for s in active if s.earliest_tick is None or s.earliest_tick > cur]
             cur += 1
         else:

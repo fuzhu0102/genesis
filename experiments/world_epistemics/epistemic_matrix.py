@@ -1,21 +1,21 @@
-"""Per-entity, per-tick epistemic knowledge matrix and provenance auditor.
+"""Per-entity, per-tick epistemic exposure ledger, D1 provenance, and conservation auditor.
 
-Implements Track 3 (W + S + D1) offline verification primitives:
-- Explicit ``UNKNOWN`` sentinel (never conflated with ``False``, ``None``, or ``0``).
-- Per-entity, per-tick ``knowledge_at`` derived strictly from verified sensory reads,
-  observed execution receipts, and causally valid read messages (no backfilling from
-  future ticks, no leakage from world facts/other entities/unread inboxes, and
-  quarantining of ambiguous duplicate ``msg_id``s).
-- Six-stage commitment/transfer provenance table separating:
-  (1) spoken, (2) delivered, (3) read_by_recipient, (4) matter_stance,
-  (5) fresh_permit, and (6) physical_transfer — with causal issuance/revocation
-  ordering, duplicate ``permit_id`` quarantine, resource matching, revision-ordered
-  stances, fail-closed continuity provenance, and ``pending_unknown -> committed|blocked``
-  resolution.
-- Independent roster and object-batch conservation auditor (catching omitted silent
-  entities, fabricated entities, split-object double counting, post-retirement parent
-  consumption, lineage mismatches, per-batch conservation violations, and invalid
-  coverage attestations).
+First-principles Track 3 (W + S + D1) design:
+- System W/S records **epistemic exposure & evidence provenance ONLY** — it NEVER decides
+  what an individual believes, NEVER lets hearsay overwrite direct observation, NEVER
+  promotes unverified claims into objective ``known`` truth, and NEVER breaks ties among
+  contradictory messages by ``event_id``.
+- Explicit ``UNKNOWN`` sentinel (forbids boolean coercion; distinct from ``False``,
+  ``None``, ``0``, and ``""``).
+- ``evidence_at`` (aliased as ``knowledge_at``) returns an ``EpistemicExposure`` separating:
+  ``direct_observations``, ``personal_receipts``, and ``received_claims`` with structural
+  ``exposure_status`` in ``{"no_exposure", "direct_uncontested", "claims_only_unverified",
+  "conflicting_evidence"}`` and ``consensus_value`` (``UNKNOWN`` whenever unexposed,
+  claims-only, or conflicting).
+- Six-stage commitment/transfer provenance table (D1) with causal issuance/revocation
+  ordering, duplicate ``permit_id``/``msg_id`` quarantine, resource matching, revision-
+  ordered stances, fail-closed continuity provenance, and ``pending_unknown`` resolution.
+- Independent roster and object-batch conservation auditor (W3, W7).
 
 Pure CPython 3.12+ standard library only. No closed-loop runner, no LLM calls,
 and no imports from retired Frame 01 modules.
@@ -28,7 +28,7 @@ from typing import Any, Collection, Mapping, Sequence
 
 
 class _UnknownType:
-    """Singleton sentinel representing absence of grounded provenance.
+    """Singleton sentinel representing absence of grounded consensus or provenance.
 
     Deliberately forbids boolean coercion so callers cannot accidentally treat
     ``UNKNOWN`` as ``False``, ``None``, or ``0``.
@@ -56,6 +56,9 @@ UNKNOWN = _UnknownType()
 
 _VALID_STANCES = frozenset({"willing", "undecided", "deferred", "refused"})
 _VALID_TRANSFER_STATUSES = frozenset({"committed", "pending_unknown", "blocked"})
+_VALID_EXPOSURE_STATUSES = frozenset(
+    {"no_exposure", "direct_uncontested", "claims_only_unverified", "conflicting_evidence"}
+)
 
 
 def _is_strict_int(val: object) -> bool:
@@ -86,6 +89,14 @@ def _values_equal_strict(a: Any, b: Any) -> bool:
     return a == b
 
 
+def _all_values_agree(values: Sequence[Any]) -> bool:
+    """Return True iff every value in ``values`` agrees under strict equality."""
+    if len(values) <= 1:
+        return True
+    first = values[0]
+    return all(_values_equal_strict(first, v) for v in values[1:])
+
+
 # ---------------------------------------------------------------------------
 # Epistemic & provenance event records (immutable, anonymous, static fixtures)
 # ---------------------------------------------------------------------------
@@ -93,7 +104,7 @@ def _values_equal_strict(a: Any, b: Any) -> bool:
 
 @dataclass(frozen=True)
 class WorldFactEvent:
-    """Objective world fact at ``tick``. Never confers entity knowledge by itself."""
+    """Objective world fact at ``tick``. Never enters individual epistemic exposure."""
 
     event_id: str
     tick: int
@@ -115,6 +126,7 @@ class SensoryObservation:
     observer: str
     fact_key: str
     value: Any
+    origin_provenance: str = ""
 
     def __post_init__(self) -> None:
         _require_int(self.tick, "tick", min_value=0)
@@ -124,7 +136,7 @@ class SensoryObservation:
 
 @dataclass(frozen=True)
 class ReceiptObservedEvent:
-    """Execution outcome receipt actually observed by ``observer`` at ``tick``."""
+    """Personal execution outcome receipt actually observed by ``observer`` at ``tick``."""
 
     event_id: str
     tick: int
@@ -144,6 +156,7 @@ class SpokenEvent:
     """Utterance / message sent by ``speaker`` to ``recipient`` at ``tick``.
 
     Does NOT imply delivery, reading, recipient agreement, permit, or transfer.
+    ``origin_provenance`` optionally records an upstream source tag (cf. #57).
     """
 
     event_id: str
@@ -154,6 +167,7 @@ class SpokenEvent:
     msg_id: str
     claims: tuple[tuple[str, Any], ...] = ()
     summary: str = ""
+    origin_provenance: str = ""
 
     def __post_init__(self) -> None:
         _require_int(self.tick, "tick", min_value=0)
@@ -164,10 +178,7 @@ class SpokenEvent:
 
 @dataclass(frozen=True)
 class MessageDelivered:
-    """Message ``msg_id`` arrived in ``recipient``'s inbox at ``tick``.
-
-    Arrival in inbox does NOT imply the recipient has read or learned its claims.
-    """
+    """Message ``msg_id`` arrived in ``recipient``'s inbox at ``tick`` (still unread)."""
 
     event_id: str
     tick: int
@@ -198,12 +209,7 @@ class MessageRead:
 
 @dataclass(frozen=True)
 class MatterStanceEvent:
-    """Explicit stance of ``actor`` toward ``matter_id`` at ``tick``.
-
-    ``stance`` must be one of ``"willing"``, ``"undecided"``, ``"deferred"``, ``"refused"``.
-    ``continuity_proven`` is fail-closed (defaults to ``None`` -> ``continuity_unproven``
-    unless explicitly proven ``True``).
-    """
+    """Explicit stance of ``actor`` toward ``matter_id`` at ``tick`` (fail-closed continuity)."""
 
     event_id: str
     tick: int
@@ -268,8 +274,7 @@ class PermitRevokedEvent:
 class PhysicalTransferEvent:
     """Physical transfer record of ``qty`` units from ``from_entity`` to ``to_entity``.
 
-    ``status`` defaults fail-closed to ``"pending_unknown"`` and must be one of
-    ``"committed"``, ``"pending_unknown"``, or ``"blocked"``.
+    ``status`` defaults fail-closed to ``"pending_unknown"``.
     """
 
     event_id: str
@@ -309,23 +314,88 @@ EpistemicEvent = (
 
 
 # ---------------------------------------------------------------------------
-# Epistemic query results
+# First-principles Epistemic Exposure / Evidence Ledger (Problem 3)
 # ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
-class FactStatus:
-    """What ``entity`` can ground about ``fact_key`` at ``tick``."""
+class DirectObservationRecord:
+    """One verified direct sensory observation encountered by the entity."""
+
+    event_id: str
+    tick: int
+    value: Any
+    origin_provenance: str = "sensory_direct"
+
+
+@dataclass(frozen=True)
+class ReceiptRecord:
+    """One verified personal execution receipt observed by the entity."""
+
+    event_id: str
+    tick: int
+    op_id: str
+    value: Any
+
+
+@dataclass(frozen=True)
+class ReceivedClaimRecord:
+    """One causally verified message claim actually read by the entity.
+
+    Never promoted to objective truth and never discarded when contradicted.
+    """
+
+    event_id: str
+    speaker: str
+    msg_id: str
+    sent_tick: int
+    delivered_tick: int
+    read_tick: int
+    claim_value: Any
+    origin_provenance: str
+
+
+@dataclass(frozen=True)
+class EpistemicExposure:
+    """Structured evidence ledger for ``(entity, tick, fact_key)``.
+
+    Strictly separates direct sensory reads, personal receipts, and read message
+    claims. The world NEVER resolves contradictions on the entity's behalf:
+    - ``"no_exposure"``: zero evidence items -> ``consensus_value is UNKNOWN``.
+    - ``"claims_only_unverified"``: only consistent read claims, zero direct/receipt
+      evidence -> ``consensus_value is UNKNOWN`` (hearsay is never promoted to truth).
+    - ``"direct_uncontested"``: latest direct/receipt evidence agrees on value ``V`` and
+      no read claim contradicts ``V`` -> ``consensus_value == V``, ``latest_direct_value == V``.
+    - ``"conflicting_evidence"``: contradictory claims, contradictory same-tick direct
+      records, or any claim contradicting ``latest_direct_value`` ->
+      ``consensus_value is UNKNOWN`` while preserving ALL direct and claim records intact.
+    """
 
     entity: str
     tick: int
     fact_key: str
-    state: str  # "known" | "unknown"
-    value: Any  # UNKNOWN when state == "unknown"
-    known_since: int | None = None
-    source_event_id: str | None = None
-    source_kind: str | None = None  # "sensory_read" | "receipt_read" | "message_read" | None
-    source_msg_id: str | None = None
+    exposure_status: str
+    direct_observations: tuple[DirectObservationRecord, ...] = ()
+    personal_receipts: tuple[ReceiptRecord, ...] = ()
+    received_claims: tuple[ReceivedClaimRecord, ...] = ()
+    latest_direct_value: Any = UNKNOWN
+    consensus_value: Any = UNKNOWN
+
+    def __post_init__(self) -> None:
+        _require_int(self.tick, "tick", min_value=0)
+        if self.exposure_status not in _VALID_EXPOSURE_STATUSES:
+            raise ValueError(
+                f"Invalid exposure_status {self.exposure_status!r}; expected one of "
+                f"{sorted(_VALID_EXPOSURE_STATUSES)}."
+            )
+
+    def exposed_values(self, *, include_claims: bool = True) -> tuple[Any, ...]:
+        """All distinct evidence values actually encountered by the entity at ``<= tick``."""
+        vals: list[Any] = [obs.value for obs in self.direct_observations]
+        vals.extend(rcpt.value for rcpt in self.personal_receipts)
+        if include_claims:
+            vals.extend(claim.claim_value for claim in self.received_claims)
+        return tuple(vals)
 
 
 @dataclass(frozen=True)
@@ -379,7 +449,7 @@ def _index_valid_messages(
     """Validate causal chain Spoken -> Delivered -> Read up to ``max_tick``.
 
     Duplicate ``msg_id`` origins are quarantined so ambiguous message claims can
-    neither enter ``knowledge_at`` nor populate commitment stages.
+    neither enter ``evidence_at`` nor populate commitment stages.
     """
     spoken_by_msg: dict[str, SpokenEvent] = {}
     quarantined_msgs: set[str] = set()
@@ -443,82 +513,169 @@ def _index_valid_messages(
     return spoken_by_msg, delivered_by_msg, read_by_msg, quarantined_msgs, anomalies
 
 
-def knowledge_at(
+def evidence_at(
     events: Sequence[EpistemicEvent],
     entity: str,
     tick: int,
     fact_key: str,
-) -> FactStatus:
-    """Derive strictly what ``entity`` knows about ``fact_key`` at ``tick``.
+) -> EpistemicExposure:
+    """Derive strictly what evidence ``entity`` has encountered for ``fact_key`` at ``tick``.
 
-    Guarantees:
+    First-principles guarantees (Problem 3):
     - Never reads events with ``event.tick > tick`` (no future backfilling).
-    - Never reads ``WorldFactEvent`` (objective truth != agent knowledge).
+    - Never reads ``WorldFactEvent`` (objective truth != entity exposure).
     - Never reads another entity's observations, receipts, or messages.
     - Never treats ``SpokenEvent``, unread ``MessageDelivered``, or quarantined
-      duplicate ``msg_id`` messages as recipient knowledge.
-    - Returns ``FactStatus(..., state="unknown", value=UNKNOWN)`` when ungrounded.
+      duplicate ``msg_id`` messages as read claims.
+    - NEVER lets a received message overwrite a direct observation.
+    - NEVER resolves contradictory messages by ``event_id``; keeps ALL claims side by
+      side sorted canonically by semantic provenance before ``event_id``.
+    - NEVER promotes claims-only hearsay into verified ``consensus_value``.
     """
     _require_int(tick, "tick", min_value=0)
-    spoken_by_msg, _delivered_by_msg, read_by_msg, _quarantined, _anomalies = _index_valid_messages(
+    spoken_by_msg, delivered_by_msg, read_by_msg, _quarantined, _anomalies = _index_valid_messages(
         events,
         max_tick=tick,
     )
 
-    # Candidate tuple: (tick, source_priority, event_id, value, source_kind, msg_id)
-    # Direct sensory/receipt evidence outranks hearsay if both occur at the same tick.
-    candidates: list[tuple[int, int, str, Any, str, str | None]] = []
+    direct_obs: list[DirectObservationRecord] = []
+    receipts: list[ReceiptRecord] = []
+    claims: list[ReceivedClaimRecord] = []
 
     for ev in events:
         if ev.tick > tick:
             continue
         if isinstance(ev, SensoryObservation):
             if ev.observer == entity and ev.fact_key == fact_key:
-                candidates.append((ev.tick, 2, ev.event_id, ev.value, "sensory_read", None))
+                direct_obs.append(
+                    DirectObservationRecord(
+                        event_id=ev.event_id,
+                        tick=ev.tick,
+                        value=ev.value,
+                        origin_provenance=ev.origin_provenance or f"sensory:{ev.observer}@{ev.tick}",
+                    )
+                )
         elif isinstance(ev, ReceiptObservedEvent):
             if ev.observer == entity and ev.fact_key == fact_key:
-                candidates.append((ev.tick, 2, ev.event_id, ev.value, "receipt_read", None))
-        elif isinstance(ev, MessageRead):
-            valid_read = read_by_msg.get(ev.msg_id)
-            if valid_read is None or valid_read.event_id != ev.event_id:
-                continue
-            if ev.recipient != entity:
-                continue
-            origin = spoken_by_msg[ev.msg_id]
-            for claim_key, claim_val in origin.claims:
-                if claim_key == fact_key:
-                    candidates.append(
-                        (ev.tick, 1, ev.event_id, claim_val, "message_read", ev.msg_id)
+                receipts.append(
+                    ReceiptRecord(
+                        event_id=ev.event_id,
+                        tick=ev.tick,
+                        op_id=ev.op_id,
+                        value=ev.value,
                     )
+                )
 
-    if not candidates:
-        return FactStatus(
+    # Iterate deduplicated valid MessageRead entries directly (prevents duplicate identical
+    # MessageRead instances in ``events`` from being double-recorded).
+    for ev in read_by_msg.values():
+        if ev.recipient != entity:
+            continue
+        origin = spoken_by_msg[ev.msg_id]
+        deliv = delivered_by_msg[ev.msg_id]
+        provenance = origin.origin_provenance or f"msg:{origin.msg_id}:speaker:{origin.speaker}"
+        for claim_key, claim_val in origin.claims:
+            if claim_key == fact_key:
+                claims.append(
+                    ReceivedClaimRecord(
+                        event_id=ev.event_id,
+                        speaker=origin.speaker,
+                        msg_id=origin.msg_id,
+                        sent_tick=origin.tick,
+                        delivered_tick=deliv.tick,
+                        read_tick=ev.tick,
+                        claim_value=claim_val,
+                        origin_provenance=provenance,
+                    )
+                )
+
+    # Canonical ordering strictly prioritizes semantic provenance ahead of event_id
+    # so swapping event_ids of concurrent contradictory records never alters order or verdict.
+    direct_obs.sort(
+        key=lambda o: (o.tick, o.origin_provenance, type(o.value).__name__, repr(o.value), o.event_id)
+    )
+    receipts.sort(
+        key=lambda r: (r.tick, r.op_id, type(r.value).__name__, repr(r.value), r.event_id)
+    )
+    claims.sort(
+        key=lambda c: (
+            c.read_tick,
+            c.delivered_tick,
+            c.sent_tick,
+            c.speaker,
+            c.msg_id,
+            type(c.claim_value).__name__,
+            repr(c.claim_value),
+            c.origin_provenance,
+            c.event_id,
+        )
+    )
+
+    if not direct_obs and not receipts and not claims:
+        return EpistemicExposure(
             entity=entity,
             tick=tick,
             fact_key=fact_key,
-            state="unknown",
-            value=UNKNOWN,
-            known_since=None,
-            source_event_id=None,
-            source_kind=None,
-            source_msg_id=None,
+            exposure_status="no_exposure",
+            direct_observations=(),
+            personal_receipts=(),
+            received_claims=(),
+            latest_direct_value=UNKNOWN,
+            consensus_value=UNKNOWN,
         )
 
-    best_tick, _prio, best_event_id, best_val, best_kind, best_msg_id = max(
-        candidates,
-        key=lambda item: (item[0], item[1], item[2]),
-    )
-    return FactStatus(
+    # Evaluate direct/receipt evidence at the latest direct tick (later direct reads supersede
+    # earlier direct reads of mutable world state, whereas same-tick disagreement is a conflict).
+    direct_entries: list[tuple[int, Any]] = [(o.tick, o.value) for o in direct_obs] + [
+        (r.tick, r.value) for r in receipts
+    ]
+    direct_conflict = False
+    latest_direct_val: Any = UNKNOWN
+    if direct_entries:
+        max_direct_tick = max(t for t, _ in direct_entries)
+        latest_vals = [v for t, v in direct_entries if t == max_direct_tick]
+        if _all_values_agree(latest_vals):
+            latest_direct_val = latest_vals[0]
+        else:
+            direct_conflict = True
+
+    claim_vals = [c.claim_value for c in claims]
+    claims_conflict = not _all_values_agree(claim_vals)
+
+    if direct_entries:
+        claim_vs_direct_conflict = (
+            not direct_conflict
+            and any(not _values_equal_strict(cv, latest_direct_val) for cv in claim_vals)
+        )
+        if direct_conflict or claims_conflict or claim_vs_direct_conflict:
+            status = "conflicting_evidence"
+            consensus: Any = UNKNOWN
+        else:
+            status = "direct_uncontested"
+            consensus = latest_direct_val
+    else:
+        # Claims only: NEVER promote hearsay into verified consensus truth!
+        if claims_conflict:
+            status = "conflicting_evidence"
+        else:
+            status = "claims_only_unverified"
+        consensus = UNKNOWN
+
+    return EpistemicExposure(
         entity=entity,
         tick=tick,
         fact_key=fact_key,
-        state="known",
-        value=best_val,
-        known_since=best_tick,
-        source_event_id=best_event_id,
-        source_kind=best_kind,
-        source_msg_id=best_msg_id,
+        exposure_status=status,
+        direct_observations=tuple(direct_obs),
+        personal_receipts=tuple(receipts),
+        received_claims=tuple(claims),
+        latest_direct_value=latest_direct_val,
+        consensus_value=consensus,
     )
+
+
+# Explicit alias preserving call-site discoverability while exposing the honest evidence ledger.
+knowledge_at = evidence_at
 
 
 def build_epistemic_matrix(
@@ -526,34 +683,44 @@ def build_epistemic_matrix(
     entities: Sequence[str],
     ticks: Sequence[int],
     fact_keys: Sequence[str],
-) -> dict[tuple[str, int, str], FactStatus]:
-    """Compute the full per-entity, per-tick, per-fact knowledge matrix."""
-    matrix: dict[tuple[str, int, str], FactStatus] = {}
+) -> dict[tuple[str, int, str], EpistemicExposure]:
+    """Compute the full per-entity, per-tick, per-fact epistemic exposure matrix."""
+    matrix: dict[tuple[str, int, str], EpistemicExposure] = {}
     for entity in entities:
         for tick in ticks:
             for fact_key in fact_keys:
-                matrix[(entity, tick, fact_key)] = knowledge_at(events, entity, tick, fact_key)
+                matrix[(entity, tick, fact_key)] = evidence_at(events, entity, tick, fact_key)
     return matrix
 
 
 def format_epistemic_table(
-    matrix: Mapping[tuple[str, int, str], FactStatus],
+    matrix: Mapping[tuple[str, int, str], EpistemicExposure],
     entities: Sequence[str],
     ticks: Sequence[int],
     fact_key: str,
 ) -> str:
-    """Render a markdown table for one ``fact_key``, leaving ungrounded cells blank."""
+    """Render a markdown exposure table for one ``fact_key``, leaving ungrounded cells blank."""
     header = "| Entity | " + " | ".join(f"t={t}" for t in ticks) + " |"
     sep = "| --- | " + " | ".join("---" for _ in ticks) + " |"
     rows = [header, sep]
     for entity in entities:
         cells: list[str] = []
         for t in ticks:
-            st = matrix[(entity, t, fact_key)]
-            if st.value is UNKNOWN:
+            exp = matrix[(entity, t, fact_key)]
+            if exp.exposure_status == "no_exposure":
                 cells.append("")
+            elif exp.exposure_status == "direct_uncontested":
+                cells.append(f"{exp.consensus_value!r} [direct]")
+            elif exp.exposure_status == "claims_only_unverified":
+                vals = ", ".join(f"{c.speaker}:{c.claim_value!r}" for c in exp.received_claims)
+                cells.append(f"claims_only({vals})")
             else:
-                cells.append(f"{st.value!r} ({st.source_kind}@{st.known_since})")
+                direct_part = (
+                    "none" if exp.latest_direct_value is UNKNOWN else repr(exp.latest_direct_value)
+                )
+                cells.append(
+                    f"CONFLICT(direct={direct_part}, claims={len(exp.received_claims)})"
+                )
         rows.append(f"| {entity} | " + " | ".join(cells) + " |")
     return "\n".join(rows)
 
@@ -563,19 +730,22 @@ def audit_epistemic_leakage(
     entity: str,
     tick: int,
     cited_facts: Mapping[str, Any],
+    *,
+    allow_unverified_claims: bool = True,
 ) -> tuple[str, ...]:
-    """Verify that every fact cited in ``entity``'s decision basis was known at ``tick``."""
+    """Verify every value cited by ``entity`` at ``tick`` came from actual exposure at ``<= tick``."""
     _require_int(tick, "tick", min_value=0)
     violations: list[str] = []
     for fact_key in sorted(cited_facts):
         cited_val = cited_facts[fact_key]
-        status = knowledge_at(events, entity, tick, fact_key)
-        if status.value is UNKNOWN:
+        exp = evidence_at(events, entity, tick, fact_key)
+        exposed = exp.exposed_values(include_claims=allow_unverified_claims)
+        if not exposed:
             violations.append(f"ungrounded_fact:{entity}@t{tick}:{fact_key}")
-        elif not _values_equal_strict(status.value, cited_val):
+        elif not any(_values_equal_strict(v, cited_val) for v in exposed):
             violations.append(
                 f"backfilled_or_mismatched_fact:{entity}@t{tick}:{fact_key}"
-                f"(known={status.value!r},cited={cited_val!r})"
+                f"(exposed={exposed!r},cited={cited_val!r})"
             )
     return tuple(violations)
 
@@ -725,7 +895,7 @@ def commitment_stages_at(
     else:
         stance_entry = StageEntry(stage="matter_stance", status=UNKNOWN)
 
-    # 5. Fresh permit (quarantine duplicate permit_ids across all permits; validate issuer/grantee & revocation causality)
+    # 5. Fresh permit (quarantine duplicate permit_ids across all permits)
     all_revocations = [ev for ev in eligible if isinstance(ev, PermitRevokedEvent)]
     seen_all_permits: dict[str, PermitIssuedEvent] = {}
     quarantined_permits: set[str] = set()
@@ -801,11 +971,7 @@ def commitment_stages_at(
     else:
         permit_entry = StageEntry(stage="fresh_permit", status=UNKNOWN)
 
-    # 6. Physical transfer:
-    # - Deduplicated by (from_entity, op_id) with pending_unknown -> committed|blocked transitions
-    # - Enforces permit existence, non-quarantine, issuance causality (ev.tick >= permit.tick),
-    #   active status at ev.tick, resource_id equality, and per-permit quota.
-    # - Tracks evidence pointers separately so unauthorized transfers never hijack committed evidence_id.
+    # 6. Physical transfer
     op_records: dict[tuple[str, str], tuple[tuple[str, int, str, str, str], str]] = {}
     committed_qty = 0
     committed_by_permit: dict[str, int] = {}
@@ -830,19 +996,16 @@ def commitment_stages_at(
                 continue
             if prev_status == "pending_unknown":
                 if ev.status == "pending_unknown":
-                    continue  # idempotent pending re-query
-                # Valid resolution: pending_unknown -> committed | blocked
+                    continue
                 pending_ev_by_op.pop(ev.op_id, None)
                 if ev.status == "blocked":
                     op_records[op_key] = (sig, "blocked")
                     continue
-                # Fall through to validate commit for pending_unknown -> committed!
             else:
                 if ev.status != prev_status:
                     anomalies.append(
                         f"transfer_status_regression:{ev.op_id}:{prev_status}->{ev.status}:{ev.event_id}"
                     )
-                # Same op_id + same signature on already finalized op -> idempotent query.
                 continue
 
         if ev.status == "pending_unknown":
@@ -854,7 +1017,6 @@ def commitment_stages_at(
             op_records[op_key] = (sig, "blocked")
             continue
 
-        # Status == "committed": verify permit non-quarantine, validity, causality, resource, and quota.
         pid = ev.permit_id or ""
         if pid in quarantined_permits:
             unauthorized_transfer = True
@@ -979,11 +1141,7 @@ class ObjectBatch:
 
 @dataclass(frozen=True)
 class ObjectSplitEvent:
-    """Splitting ``parent_batch_id`` into ``child_batches`` (e.g., dismantling a house).
-
-    ``parent_retired`` defaults fail-closed to ``False`` so split events must
-    explicitly attest parent retirement.
-    """
+    """Splitting ``parent_batch_id`` into ``child_batches`` (fail-closed ``parent_retired=False``)."""
 
     event_id: str
     tick: int
@@ -1084,19 +1242,7 @@ def audit_roster_and_objects(
     independent_batches: Sequence[ObjectBatch] | None,
     world_log: WorldAuditLog,
 ) -> RosterObjectAudit:
-    """Audit a candidate world log against an independent scope (roster + object ledger).
-
-    Directly implements world-cases.md:
-    - Without an independent scope, returns ``coverage_status="coverage_unproven"``.
-    - Catches omitted silent/unvisited entities (W7 ``戊``, deleted ``丁`` in W3).
-    - Catches fabricated entities absent from the independent roster (W3 no-``丁`` control).
-    - Processes object splits and consumptions in strict causal tick order, forbidding
-      post-retirement parent consumption and verifying ``child.parent_batch_id``.
-    - Catches split-object double-counting (W7 intact old house + dismantled lumber).
-    - Enforces BOTH per-batch conservation (``final.units == expected_remaining`` &
-      matching ``material_family`` & ``final.holder in expected_entities``) AND
-      per-material-family unit conservation.
-    """
+    """Audit a candidate world log against an independent scope (roster + object ledger)."""
     if independent_roster is None or independent_batches is None:
         return RosterObjectAudit(
             coverage_status="coverage_unproven",
@@ -1115,11 +1261,10 @@ def audit_roster_and_objects(
     extra_entities = tuple(sorted(covered_entities - expected_entities))
 
     violations: list[ConservationViolation] = []
-
-    # Build known lineage from independent initial batches.
     known_batches: dict[str, ObjectBatch] = {}
     remaining_by_batch: dict[str, int] = {}
     initial_units_by_family: dict[str, int] = {}
+
     for batch in independent_batches:
         if batch.units < 0:
             violations.append(
@@ -1148,9 +1293,6 @@ def audit_roster_and_objects(
     parent_to_children: dict[str, list[str]] = {}
     consumed_by_family: dict[str, int] = {}
 
-    # Causal timeline combining splits (phase 0) and consumptions (phase 1) in tick order.
-    # At the exact same tick, splits retire their parent before consumptions execute, so
-    # consuming a parent at or after its split tick is caught as ``consume_retired_parent``.
     timeline: list[tuple[int, int, str, ObjectSplitEvent | ObjectConsumeEvent]] = []
     for sp in world_log.object_splits:
         timeline.append((sp.tick, 0, sp.event_id, sp))
@@ -1263,7 +1405,6 @@ def audit_roster_and_objects(
             if ev.parent_retired:
                 remaining_by_batch[ev.parent_batch_id] = 0
         else:
-            # ObjectConsumeEvent
             batch = known_batches.get(ev.batch_id)
             if batch is None:
                 violations.append(
@@ -1312,7 +1453,6 @@ def audit_roster_and_objects(
                 consumed_by_family.get(batch.material_family, 0) + ev.units
             )
 
-    # Inspect final active batches
     final_by_id: dict[str, ObjectBatch] = {}
     final_units_by_family: dict[str, int] = {}
     extra_objects: list[str] = []
@@ -1380,7 +1520,6 @@ def audit_roster_and_objects(
             final_units_by_family.get(batch.material_family, 0) + batch.units
         )
 
-    # Catch W7 double-counting: a split parent still active in final_batches alongside children!
     for parent_id, child_ids in parent_to_children.items():
         if parent_id in final_by_id:
             present_children = [cid for cid in child_ids if cid in final_by_id]
@@ -1395,7 +1534,6 @@ def audit_roster_and_objects(
                 )
             )
 
-    # Catch disappeared objects: any unretired batch with remaining units > 0 missing from final_batches
     missing_objects: list[str] = []
     for batch_id in sorted(known_batches):
         if batch_id in retired_parents:
@@ -1403,7 +1541,6 @@ def audit_roster_and_objects(
         if batch_id not in final_by_id and remaining_by_batch[batch_id] > 0:
             missing_objects.append(batch_id)
 
-    # Per-family conservation: final_active + consumed == initial
     all_families = sorted(
         set(initial_units_by_family) | set(final_units_by_family) | set(consumed_by_family)
     )

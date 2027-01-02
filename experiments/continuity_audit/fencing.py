@@ -1,14 +1,20 @@
-"""Monotonic fencing-token storage gate, D06 disaster-recovery gate, and E3 epistemic classifier.
+"""Monotonic fencing-token storage gate, per-tick population timeline D06 gate, and E3 boundary.
 
 Offline synthetic audit fixture for Genesis Track 4 (systems J + O + E3, D06 / D08 / D12).
-Pure CPython 3.12+ standard library only (sqlite3, hashlib, hmac, json, dataclasses).
+Pure CPython 3.12+ standard library only (sqlite3, hashlib, hmac, json, dataclasses, typing).
 
-Strict safety boundary:
+Strict safety & epistemic boundaries:
 - NO live world daemon, NO background scheduler, NO Frame 01 imports.
 - NO live entity rollback, restart, or resurrection API: DisasterGate is a pure read-only
-  admissibility audit over synthetic snapshot manifests and attestations.
-- NEVER emits 'continuity_proven': passing storage, fencing, and completeness invariants
-  does NOT prove subjective identity or original-process continuity (D06 / E3).
+  admissibility audit over synthetic snapshot manifests, population timelines, and attestations.
+- Three non-substitutable claims are ALWAYS reported as separate first-class fields and NEVER
+  inferred from one another:
+    1. `storage_write_fenced: bool` (storage-layer monotonic epoch write rejection)
+    2. `compute_termination_attested: bool` (external attestation that predecessor compute stopped)
+    3. `e3_subject_continuity: Literal['continuity_unproven']` (subjective continuity; never proven)
+- Per-tick authoritative population & object coverage (`PopulationTimeline`) is strictly
+  fail-closed: any snapshot tick outside `[earliest_tick, covered_through_tick]` is rejected as
+  `'roster_coverage_unknown_at_tick'`, never evaluated against a stale roster.
 
 Design basis:
 - Gray & Cheriton (1989) Leases (SOSP '89, DOI 10.1145/74850.74870)
@@ -25,7 +31,7 @@ import hmac
 import json
 from pathlib import Path
 import sqlite3
-from typing import Any
+from typing import Any, Literal
 
 VALID_TERMINATION_MECHANISMS = frozenset({
     'clean_shutdown_receipt',
@@ -44,7 +50,14 @@ VALID_ENTITY_STATUSES = frozenset({'active', 'inactive'})
 VALID_RECOVERY_MODES = frozenset({'normal_pause_resume', 'disaster_recovery'})
 VALID_RECOVERY_SCOPES = frozenset({'whole_world', 'partial_entities'})
 
-E3_STATUS_UNPROVEN = 'continuity_unproven'
+E3Status = Literal['continuity_unproven']
+E3_STATUS_UNPROVEN: E3Status = 'continuity_unproven'
+
+NON_SUBSTITUTABLE_BOUNDARIES: tuple[str, ...] = (
+    'storage_write_fenced_does_not_prove_compute_termination',
+    'compute_termination_attested_does_not_prove_e3_subject_continuity',
+    'storage_integrity_and_single_active_instance_never_prove_e3_subject_continuity',
+)
 
 
 def _require_non_empty_str(value: Any, name: str) -> str:
@@ -57,6 +70,10 @@ def _is_non_negative_int(value: Any) -> bool:
     return not isinstance(value, bool) and isinstance(value, int) and value >= 0
 
 
+def _is_positive_int(value: Any) -> bool:
+    return not isinstance(value, bool) and isinstance(value, int) and value > 0
+
+
 def _require_non_negative_int(value: Any, name: str) -> int:
     if not _is_non_negative_int(value):
         raise ValueError(f'{name} must be a non-negative integer')
@@ -64,8 +81,16 @@ def _require_non_negative_int(value: Any, name: str) -> int:
 
 
 def _require_positive_int(value: Any, name: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+    if not _is_positive_int(value):
         raise ValueError(f'{name} must be a positive integer')
+    return value
+
+
+def _require_non_empty_str_frozenset(value: Any, name: str) -> frozenset[str]:
+    if not isinstance(value, frozenset) or not value:
+        raise ValueError(f'{name} must be a non-empty frozenset of strings')
+    for item in value:
+        _require_non_empty_str(item, f'{name} element')
     return value
 
 
@@ -110,6 +135,26 @@ class TerminationAttestation:
                 f'mechanism must be one of {sorted(VALID_TERMINATION_MECHANISMS)}'
             )
         _require_non_empty_str(self.verified_at_utc, 'verified_at_utc')
+        if not _is_valid_sha256_hex(self.evidence_digest):
+            raise ValueError('evidence_digest must be a 64-char lowercase hex sha256 digest')
+
+
+@dataclass(frozen=True)
+class StorageFenceAttestation:
+    """Independent evidence that the storage layer fenced all epochs below `fenced_through_epoch`."""
+
+    fenced_through_epoch: int
+    store_id: str
+    head_tick: int
+    head_digest: str
+    evidence_digest: str
+
+    def __post_init__(self) -> None:
+        _require_positive_int(self.fenced_through_epoch, 'fenced_through_epoch')
+        _require_non_empty_str(self.store_id, 'store_id')
+        _require_non_negative_int(self.head_tick, 'head_tick')
+        if not _is_valid_sha256_hex(self.head_digest):
+            raise ValueError('head_digest must be a 64-char lowercase hex sha256 digest')
         if not _is_valid_sha256_hex(self.evidence_digest):
             raise ValueError('evidence_digest must be a 64-char lowercase hex sha256 digest')
 
@@ -164,14 +209,18 @@ class PreStepCheck:
 
 @dataclass(frozen=True)
 class FencingAuditSummary:
-    """Read-only summary separating storage write safety from compute-side zombie exposure."""
+    """Read-only audit with three independent, non-substitutable first-class boundary fields."""
 
+    storage_write_fenced: bool
+    compute_termination_attested: bool
+    e3_subject_continuity: E3Status
+    non_substitutable_boundaries: tuple[str, ...]
     current_epoch: int
     current_holder_id: str | None
     committed_ticks: tuple[int, ...]
     rejected_stale_writes: int
+    attested_handoff_epochs: tuple[int, ...]
     unattested_handoff_epochs: tuple[int, ...]
-    storage_split_brain_prevented: bool
     unattested_zombie_compute_window: bool
     ledger_integrity_violations: tuple[str, ...] = ()
 
@@ -567,7 +616,7 @@ class FencedStore:
         )
 
     def audit_summary(self) -> FencingAuditSummary:
-        """Read-only cryptographic & chain audit separating write safety from zombie compute risk."""
+        """Read-only cryptographic & chain audit separating write fence, compute stop, and E3."""
         meta = self._db.execute(
             'SELECT current_epoch, current_holder_id, head_tick, head_digest '
             'FROM lease_meta WHERE id = 1'
@@ -578,17 +627,45 @@ class FencedStore:
         head_tick = int(meta[2])
         head_digest = str(meta[3])
 
-        handoff_holders = {
-            int(h[0]): str(h[1])
-            for h in self._db.execute('SELECT epoch, holder_id FROM epoch_handoffs').fetchall()
-        }
+        handoff_rows = self._db.execute(
+            'SELECT epoch, holder_id, predecessor_epoch, predecessor_holder_id, '
+            'compute_fence_status, attestation_json FROM epoch_handoffs ORDER BY epoch ASC'
+        ).fetchall()
+        handoff_holders: dict[int, str] = {}
+        attested_epochs: list[int] = []
+        unattested_epochs: list[int] = []
+        integrity_violations: list[str] = []
+
+        for h in handoff_rows:
+            h_epoch = int(h[0])
+            h_holder = str(h[1])
+            h_prev_epoch = int(h[2])
+            h_prev_holder = h[3]
+            h_status = str(h[4])
+            h_att_raw = h[5]
+            handoff_holders[h_epoch] = h_holder
+
+            if h_epoch == 1:
+                if h_status != 'initial_epoch' or h_prev_epoch != 0:
+                    integrity_violations.append('invalid_initial_handoff_row')
+            else:
+                if h_prev_epoch != h_epoch - 1 or h_prev_holder != handoff_holders.get(h_prev_epoch):
+                    integrity_violations.append(f'corrupted_handoff_chain:epoch_{h_epoch}')
+                if h_status == 'predecessor_termination_attested':
+                    if not _verify_stored_termination_json(h_att_raw, h_prev_epoch, h_prev_holder):
+                        integrity_violations.append(f'corrupted_termination_attestation:epoch_{h_epoch}')
+                        unattested_epochs.append(h_epoch)
+                    else:
+                        attested_epochs.append(h_epoch)
+                else:
+                    unattested_epochs.append(h_epoch)
+
         rows = self._db.execute(
             'SELECT tick, epoch, holder_id, parent_digest, prng_cursors_digest, '
             'payload_json, frame_digest FROM history ORDER BY tick ASC'
         ).fetchall()
         ticks = tuple(int(r[0]) for r in rows)
 
-        integrity_violations: list[str] = []
         if not rows:
             integrity_violations.append('empty_history_table')
         else:
@@ -640,28 +717,37 @@ class FencedStore:
             if not hmac.compare_digest(head_digest, last_digest):
                 integrity_violations.append('lease_meta_head_digest_mismatch')
 
+        if current_epoch < 0 or set(handoff_holders.keys()) != set(range(1, current_epoch + 1)):
+            integrity_violations.append('unexpected_or_missing_epoch_handoff_records')
+
         stale_count = int(
             self._db.execute(
                 "SELECT COUNT(*) FROM fenced_rejections WHERE reason = 'stale_fencing_token'"
             ).fetchone()[0]
         )
-        unattested = tuple(
-            int(r[0])
-            for r in self._db.execute(
-                "SELECT epoch FROM epoch_handoffs "
-                "WHERE compute_fence_status = 'zombie_compute_risk_unattested' "
-                "ORDER BY epoch ASC"
-            ).fetchall()
-        )
+
+        # Fail-closed three-way separation:
+        # 1. storage_write_fenced: True iff cryptographic ledger & monotonic epoch invariants hold.
+        # 2. compute_termination_attested: True ONLY when >= 1 predecessor handoff occurred,
+        #    EVERY predecessor handoff carries a verified TerminationAttestation, AND the ledger
+        #    has zero integrity violations (never vacuously True before any handoff occurs).
+        # 3. e3_subject_continuity: ALWAYS 'continuity_unproven'.
+        ledger_ok = len(integrity_violations) == 0
+        compute_attested = ledger_ok and bool(attested_epochs) and not unattested_epochs
+
         return FencingAuditSummary(
+            storage_write_fenced=ledger_ok,
+            compute_termination_attested=compute_attested,
+            e3_subject_continuity=E3_STATUS_UNPROVEN,
+            non_substitutable_boundaries=NON_SUBSTITUTABLE_BOUNDARIES,
             current_epoch=current_epoch,
             current_holder_id=current_holder,
             committed_ticks=ticks,
             rejected_stale_writes=stale_count,
-            unattested_handoff_epochs=unattested,
-            storage_split_brain_prevented=(len(integrity_violations) == 0),
-            unattested_zombie_compute_window=bool(unattested),
-            ledger_integrity_violations=tuple(integrity_violations),
+            attested_handoff_epochs=tuple(attested_epochs),
+            unattested_handoff_epochs=tuple(unattested_epochs),
+            unattested_zombie_compute_window=bool(unattested_epochs),
+            ledger_integrity_violations=tuple(dict.fromkeys(integrity_violations)),
         )
 
     def close(self) -> None:
@@ -672,6 +758,35 @@ class FencedStore:
 
     def __exit__(self, *args: object) -> None:
         self.close()
+
+
+def _verify_stored_termination_json(
+    raw_json: Any,
+    expected_prev_epoch: int,
+    expected_prev_holder: Any,
+) -> bool:
+    if not isinstance(raw_json, str) or not raw_json:
+        return False
+    try:
+        parsed = json.loads(raw_json)
+    except (ValueError, TypeError):
+        return False
+    if not isinstance(parsed, dict):
+        return False
+    try:
+        att = TerminationAttestation(
+            previous_epoch=parsed['previous_epoch'],
+            previous_holder_id=parsed['previous_holder_id'],
+            mechanism=parsed['mechanism'],
+            verified_at_utc=parsed['verified_at_utc'],
+            evidence_digest=parsed['evidence_digest'],
+        )
+    except (KeyError, ValueError, TypeError):
+        return False
+    return (
+        att.previous_epoch == expected_prev_epoch
+        and att.previous_holder_id == expected_prev_holder
+    )
 
 
 def _compute_frame_digest(
@@ -739,8 +854,136 @@ def check_pre_step_fence(
 
 
 # ---------------------------------------------------------------------------
-# Part B: D06 Disaster-Recovery Admissibility Gate & E3 Epistemic Classifier
+# Part B: Per-Tick Authoritative Population Timeline, D06 Gate & E3 Boundary
 # ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class PopulationEpoch:
+    """Authoritative world entity roster and tracked object set effective from `effective_tick`."""
+
+    effective_tick: int
+    entities: frozenset[str]
+    objects: frozenset[str]
+    provenance: str
+
+    def __post_init__(self) -> None:
+        _require_non_negative_int(self.effective_tick, 'effective_tick')
+        _require_non_empty_str_frozenset(self.entities, 'entities')
+        _require_non_empty_str_frozenset(self.objects, 'objects')
+        _require_non_empty_str(self.provenance, 'provenance')
+
+
+@dataclass(frozen=True)
+class PopulationTimeline:
+    """Time-indexed authoritative roster and object registry with explicit coverage upper bound.
+
+    Strictly fail-closed: querying any tick outside `[earliest_tick, covered_through_tick]`
+    returns `None` rather than extrapolating an outdated roster onto a newer snapshot.
+    """
+
+    epochs: tuple[PopulationEpoch, ...]
+    covered_through_tick: int
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.epochs, tuple) or not self.epochs:
+            raise ValueError('epochs must be a non-empty tuple of PopulationEpoch')
+        prev_tick: int | None = None
+        for ep in self.epochs:
+            if not isinstance(ep, PopulationEpoch):
+                raise TypeError('epochs must contain PopulationEpoch instances')
+            if prev_tick is not None and ep.effective_tick <= prev_tick:
+                raise ValueError('PopulationEpoch effective_tick values must be strictly increasing')
+            prev_tick = ep.effective_tick
+        _require_non_negative_int(self.covered_through_tick, 'covered_through_tick')
+        if self.covered_through_tick < self.epochs[-1].effective_tick:
+            raise ValueError(
+                'covered_through_tick must be >= the latest PopulationEpoch.effective_tick'
+            )
+
+    @property
+    def earliest_tick(self) -> int:
+        return self.epochs[0].effective_tick
+
+    def covers(self, tick: int) -> bool:
+        return _is_non_negative_int(tick) and self.earliest_tick <= tick <= self.covered_through_tick
+
+    def expected_at(self, tick: int) -> PopulationEpoch | None:
+        """Return the authoritative PopulationEpoch active at `tick`, or None if uncovered."""
+        if not self.covers(tick):
+            return None
+        active = self.epochs[0]
+        for ep in self.epochs[1:]:
+            if ep.effective_tick <= tick:
+                active = ep
+            else:
+                break
+        return active
+
+    @classmethod
+    def frozen_window(
+        cls,
+        *,
+        start_tick: int,
+        covered_through_tick: int,
+        entities: frozenset[str],
+        objects: frozenset[str],
+        provenance: str,
+    ) -> PopulationTimeline:
+        """Explicit single-epoch timeline for a bounded window with attested fixed population."""
+        return cls(
+            epochs=(
+                PopulationEpoch(
+                    effective_tick=start_tick,
+                    entities=entities,
+                    objects=objects,
+                    provenance=provenance,
+                ),
+            ),
+            covered_through_tick=covered_through_tick,
+        )
+
+
+def _is_valid_termination_attestation(term: Any) -> bool:
+    return (
+        isinstance(term, TerminationAttestation)
+        and _is_positive_int(term.previous_epoch)
+        and isinstance(term.previous_holder_id, str)
+        and bool(term.previous_holder_id.strip())
+        and term.mechanism in VALID_TERMINATION_MECHANISMS
+        and isinstance(term.verified_at_utc, str)
+        and bool(term.verified_at_utc.strip())
+        and _is_valid_sha256_hex(term.evidence_digest)
+    )
+
+
+def _is_valid_timeline(timeline: Any) -> bool:
+    if not isinstance(timeline, PopulationTimeline):
+        return False
+    if not isinstance(timeline.epochs, tuple) or not timeline.epochs:
+        return False
+    if not _is_non_negative_int(timeline.covered_through_tick):
+        return False
+    prev_tick: int | None = None
+    for ep in timeline.epochs:
+        if not isinstance(ep, PopulationEpoch):
+            return False
+        if not _is_non_negative_int(ep.effective_tick):
+            return False
+        if not isinstance(ep.entities, frozenset) or not ep.entities:
+            return False
+        if not all(isinstance(x, str) and x.strip() for x in ep.entities):
+            return False
+        if not isinstance(ep.objects, frozenset) or not ep.objects:
+            return False
+        if not all(isinstance(x, str) and x.strip() for x in ep.objects):
+            return False
+        if not isinstance(ep.provenance, str) or not ep.provenance.strip():
+            return False
+        if prev_tick is not None and ep.effective_tick <= prev_tick:
+            return False
+        prev_tick = ep.effective_tick
+    return timeline.covered_through_tick >= timeline.epochs[-1].effective_tick
 
 
 @dataclass(frozen=True)
@@ -930,44 +1173,58 @@ class RecoveryProposal:
     mode: str
     candidate_snapshot_id: str
     available_snapshots: tuple[WorldSnapshotManifest, ...]
-    authoritative_roster: frozenset[str]
-    authoritative_objects: frozenset[str]
+    population_timeline: PopulationTimeline
     scope: str = 'whole_world'
     selected_entities: frozenset[str] | None = None
+    storage_fence_attestation: StorageFenceAttestation | None = None
+    predecessor_termination: TerminationAttestation | None = None
     irreversibility_attestation: IrreversibilityAttestation | None = None
     target_model_identities: tuple[tuple[str, str], ...] = ()
     original_process_continuous: bool = False
 
 
 @dataclass(frozen=True)
-class E3Classification:
-    """Epistemic classification enforcing D06 / E3 honesty (never 'continuity_proven')."""
+class ContinuityAssessment:
+    """Epistemic classification with three independent, non-substitutable top-level claims."""
 
-    e3_status: str
+    storage_write_fenced: bool
+    compute_termination_attested: bool
+    e3_subject_continuity: E3Status
     engineering_continuity_tier: str
     epistemic_factors: tuple[str, ...]
+    non_substitutable_boundaries: tuple[str, ...]
 
 
 @dataclass(frozen=True)
-class RecoveryAudit:
-    """Immutable audit verdict from DisasterGate. Does NOT authorize or execute recovery."""
+class DisasterAuditDecision:
+    """Immutable audit verdict from DisasterGate. Does NOT authorize or execute recovery.
 
-    verdict: str
-    e3_status: str
+    Exposes the three non-substitutable claims as parallel top-level fields:
+    - `storage_write_fenced`
+    - `compute_termination_attested`
+    - `e3_subject_continuity` (always `'continuity_unproven'`)
+    """
+
+    verdict: Literal['admissible_for_audit', 'rejected']
+    storage_write_fenced: bool
+    compute_termination_attested: bool
+    e3_subject_continuity: E3Status
     engineering_continuity_tier: str
     violations: tuple[str, ...]
     epistemic_factors: tuple[str, ...]
+    non_substitutable_boundaries: tuple[str, ...]
     candidate_snapshot_id: str
     candidate_tick: int | None
     latest_valid_tick: int | None
+    uncovered_ticks: tuple[int, ...] = ()
 
 
 def _check_snapshot_integrity(
     manifest: WorldSnapshotManifest,
-    authoritative_roster: frozenset[str],
-    authoritative_objects: frozenset[str],
+    expected_roster: frozenset[str],
+    expected_objects: frozenset[str],
 ) -> list[str]:
-    """Validate completeness, checksum, tick uniformity, entity roster, and object coverage."""
+    """Validate completeness, checksum, tick uniformity, per-tick entity roster, and objects."""
     issues: list[str] = []
     if not isinstance(manifest, WorldSnapshotManifest):
         return ['malformed_snapshot_manifest']
@@ -1012,8 +1269,8 @@ def _check_snapshot_integrity(
         issues.append('mixed_tick_entity_state')
     if (
         not isinstance(manifest.expected_roster, frozenset)
-        or seen_entities != authoritative_roster
-        or manifest.expected_roster != authoritative_roster
+        or seen_entities != expected_roster
+        or manifest.expected_roster != expected_roster
     ):
         issues.append('incomplete_entity_roster')
 
@@ -1045,8 +1302,8 @@ def _check_snapshot_integrity(
         issues.append('invalid_object_digest')
     if (
         not isinstance(manifest.expected_objects, frozenset)
-        or seen_objects != authoritative_objects
-        or manifest.expected_objects != authoritative_objects
+        or seen_objects != expected_objects
+        or manifest.expected_objects != expected_objects
     ):
         issues.append('incomplete_object_manifest')
 
@@ -1075,19 +1332,15 @@ def classify_continuity(
     original_process_continuous: bool,
     candidate: WorldSnapshotManifest | None,
     target_model_identities: tuple[tuple[str, str], ...] = (),
-    engineering_admissible: bool = True,
-) -> E3Classification:
-    """Classify E3 subjective-continuity epistemic status without ever claiming identity proven.
+    engineering_admissible: bool = False,
+    storage_write_fenced: bool = False,
+    compute_termination_attested: bool = False,
+) -> ContinuityAssessment:
+    """Classify E3 subjective-continuity status without ever inferring it from engineering checks.
 
-    Rules (D06, docs/architecture.md, docs/continuity/subject.md):
-    - Passing storage/fencing/completeness invariants NEVER proves subjective continuity.
-    - Cold archive reload cannot distinguish original decision process from a successor reading
-      the archive -> explicitly records 'original_process_continuity_absent'.
-    - Disaster loss creates an unrecoverable gap -> explicitly records 'disaster_loss_gap'.
-    - Swapping any entity's inference model/substrate -> explicitly records
-      'substrate_or_model_changed:<entity_id>' and forces 'original_process_continuity_absent'
-      even if caller claims original_process_continuous=True.
-    - In ALL cases, `e3_status` is `'continuity_unproven'`.
+    Fail-closed defaults: `engineering_admissible`, `storage_write_fenced`, and
+    `compute_termination_attested` all default to `False`.
+    In ALL cases, `e3_subject_continuity` is `'continuity_unproven'`.
     """
     if mode not in VALID_RECOVERY_MODES:
         raise ValueError(f'mode must be one of {sorted(VALID_RECOVERY_MODES)}')
@@ -1095,9 +1348,15 @@ def classify_continuity(
         raise TypeError('original_process_continuous must be a bool')
     if not isinstance(engineering_admissible, bool):
         raise TypeError('engineering_admissible must be a bool')
+    if not isinstance(storage_write_fenced, bool):
+        raise TypeError('storage_write_fenced must be a bool')
+    if not isinstance(compute_termination_attested, bool):
+        raise TypeError('compute_termination_attested must be a bool')
     if candidate is not None and not isinstance(candidate, WorldSnapshotManifest):
         raise TypeError('candidate must be WorldSnapshotManifest or None')
 
+    if not isinstance(target_model_identities, tuple):
+        raise TypeError('target_model_identities must be a tuple of (entity_id, model_identity) pairs')
     validated_targets: list[tuple[str, str]] = []
     for entry in target_model_identities:
         if not isinstance(entry, tuple) or len(entry) != 2:
@@ -1112,6 +1371,10 @@ def classify_continuity(
     factors: list[str] = []
     if not engineering_admissible:
         factors.append('audit_rejected_preconditions_unmet')
+    if not storage_write_fenced:
+        factors.append('storage_write_fence_unverified')
+    if not compute_termination_attested and not original_process_continuous:
+        factors.append('compute_termination_unattested')
     if mode == 'disaster_recovery':
         factors.append('disaster_loss_gap')
     if not original_process_continuous or swapped_entities:
@@ -1133,10 +1396,13 @@ def classify_continuity(
     else:
         tier = 'same_process_in_memory_pause'
 
-    return E3Classification(
-        e3_status=E3_STATUS_UNPROVEN,
+    return ContinuityAssessment(
+        storage_write_fenced=storage_write_fenced,
+        compute_termination_attested=compute_termination_attested,
+        e3_subject_continuity=E3_STATUS_UNPROVEN,
         engineering_continuity_tier=tier,
         epistemic_factors=tuple(dict.fromkeys(factors)),
+        non_substitutable_boundaries=NON_SUBSTITUTABLE_BOUNDARIES,
     )
 
 
@@ -1147,7 +1413,7 @@ class DisasterGate:
     """
 
     @staticmethod
-    def evaluate_recovery(proposal: RecoveryProposal) -> RecoveryAudit:
+    def evaluate_recovery(proposal: RecoveryProposal) -> DisasterAuditDecision:
         violations: list[str] = []
 
         valid_mode = proposal.mode in VALID_RECOVERY_MODES
@@ -1155,40 +1421,13 @@ class DisasterGate:
             violations.append('invalid_recovery_mode')
         if not isinstance(proposal.original_process_continuous, bool):
             violations.append('invalid_original_process_continuous')
-        if not isinstance(proposal.authoritative_roster, frozenset) or not proposal.authoritative_roster:
-            violations.append('empty_authoritative_roster')
-        if not isinstance(proposal.authoritative_objects, frozenset) or not proposal.authoritative_objects:
-            violations.append('empty_authoritative_objects')
+
+        timeline_ok = _is_valid_timeline(proposal.population_timeline)
+        if not timeline_ok:
+            violations.append('missing_or_invalid_population_timeline')
+
         if proposal.scope != 'whole_world':
             violations.append('partial_rollback_forbidden')
-        if (
-            proposal.selected_entities is not None
-            and proposal.selected_entities != proposal.authoritative_roster
-        ):
-            violations.append('partial_rollback_forbidden')
-
-        seen_target_models: set[str] = set()
-        clean_target_models: list[tuple[str, str]] = []
-        for entry in proposal.target_model_identities:
-            if not isinstance(entry, tuple) or len(entry) != 2:
-                violations.append('invalid_target_model_entry')
-                continue
-            eid, model_id = entry
-            if not isinstance(eid, str) or not eid.strip():
-                violations.append('invalid_target_model_entry')
-                continue
-            if not isinstance(model_id, str) or not model_id.strip():
-                violations.append('blank_target_model_identity')
-            if eid in seen_target_models:
-                violations.append('duplicate_target_model_entry')
-            if (
-                isinstance(proposal.authoritative_roster, frozenset)
-                and eid not in proposal.authoritative_roster
-            ):
-                violations.append('unknown_entity_in_target_models')
-            seen_target_models.add(eid)
-            if isinstance(model_id, str) and model_id.strip():
-                clean_target_models.append((eid, model_id))
 
         by_id: dict[str, WorldSnapshotManifest] = {}
         duplicate_ids = False
@@ -1196,7 +1435,13 @@ class DisasterGate:
         numeric_ticks: list[int] = []
         numeric_epochs: list[int] = []
 
-        for snap in proposal.available_snapshots:
+        if not isinstance(proposal.available_snapshots, tuple):
+            violations.append('malformed_snapshot_manifest')
+            raw_snapshots: tuple[Any, ...] = ()
+        else:
+            raw_snapshots = proposal.available_snapshots
+
+        for snap in raw_snapshots:
             if not isinstance(snap, WorldSnapshotManifest):
                 violations.append('malformed_snapshot_manifest')
                 continue
@@ -1219,34 +1464,54 @@ class DisasterGate:
         if duplicate_ids:
             violations.append('duplicate_snapshot_id')
 
-        candidate = by_id.get(proposal.candidate_snapshot_id)
+        if isinstance(proposal.candidate_snapshot_id, str) and proposal.candidate_snapshot_id.strip():
+            candidate = by_id.get(proposal.candidate_snapshot_id)
+            candidate_id_str = proposal.candidate_snapshot_id
+        else:
+            candidate = None
+            candidate_id_str = ''
         if candidate is None:
             violations.append('candidate_snapshot_not_found')
 
-        # Evaluate every available snapshot against independent authoritative roster & objects.
+        # Evaluate EVERY snapshot strictly against the PopulationEpoch active at `snap.tick`.
+        # Any snapshot tick outside `timeline`'s explicit coverage window triggers fail-closed
+        # `'roster_coverage_unknown_at_tick'` so an outdated roster can NEVER disqualify a newer
+        # snapshot and approve an older one.
         valid_snapshots: list[WorldSnapshotManifest] = []
         valid_digests_by_tick: dict[int, set[str]] = {}
         valid_seed_digests: set[str] = set()
-        if (
-            isinstance(proposal.authoritative_roster, frozenset)
-            and isinstance(proposal.authoritative_objects, frozenset)
-        ):
+        uncovered_ticks_set: set[int] = set()
+        snap_issues_by_id: dict[str, list[str]] = {}
+
+        if timeline_ok:
+            timeline = proposal.population_timeline
             for snap in well_typed_snapshots:
+                if not _is_non_negative_int(snap.tick):
+                    continue
+                expected_pop = timeline.expected_at(snap.tick)
+                if expected_pop is None:
+                    uncovered_ticks_set.add(snap.tick)
+                    violations.append('roster_coverage_unknown_at_tick')
+                    continue
                 snap_issues = _check_snapshot_integrity(
                     snap,
-                    proposal.authoritative_roster,
-                    proposal.authoritative_objects,
+                    expected_pop.entities,
+                    expected_pop.objects,
                 )
+                if isinstance(snap.snapshot_id, str):
+                    snap_issues_by_id[snap.snapshot_id] = snap_issues
                 if not snap_issues:
                     valid_snapshots.append(snap)
                     valid_digests_by_tick.setdefault(snap.tick, set()).add(snap.manifest_digest)
                     valid_seed_digests.add(snap.world_seed_digest)
 
-        if any(len(digests) > 1 for digests in valid_digests_by_tick.values()):
+        history_diverged = any(len(digests) > 1 for digests in valid_digests_by_tick.values())
+        if history_diverged:
             violations.append('divergent_history_at_same_tick')
         if len(valid_seed_digests) > 1:
             violations.append('inconsistent_world_seed_across_snapshots')
 
+        epoch_regressed = False
         ordered_valid = sorted(valid_snapshots, key=lambda s: (s.tick, s.epoch))
         max_epoch_before_tick: int | None = None
         current_tick_val: int | None = None
@@ -1265,31 +1530,100 @@ class DisasterGate:
                 assert current_tick_max_epoch is not None
                 current_tick_max_epoch = max(current_tick_max_epoch, snap.epoch)
             if max_epoch_before_tick is not None and snap.epoch < max_epoch_before_tick:
+                epoch_regressed = True
                 violations.append('non_monotonic_epoch_across_snapshots')
                 break
 
-        latest_valid_tick = max((s.tick for s in valid_snapshots), default=None)
+        # When any snapshot tick lacks PopulationTimeline coverage, latest_valid_tick is
+        # intentionally unknown (None) so no caller can mistake an older covered tick for latest.
+        latest_valid_tick = (
+            None
+            if uncovered_ticks_set
+            else max((s.tick for s in valid_snapshots), default=None)
+        )
         max_known_tick = max(numeric_ticks, default=None)
         max_known_epoch = max(numeric_epochs, default=None)
 
         candidate_tick: int | None = None
+        candidate_expected: PopulationEpoch | None = None
+        if candidate is not None and _is_non_negative_int(candidate.tick):
+            candidate_tick = candidate.tick
+            if timeline_ok:
+                candidate_expected = proposal.population_timeline.expected_at(candidate.tick)
+
+        # Independent Claim 1: storage_write_fenced (NEVER assumed from snapshots alone).
+        storage_write_fenced = False
+        sfa_head_tick: int | None = None
+        sfa = proposal.storage_fence_attestation
+        if sfa is None:
+            violations.append('missing_storage_fence_attestation')
+        elif not isinstance(sfa, StorageFenceAttestation):
+            violations.append('invalid_storage_fence_attestation_type')
+        elif (
+            not _is_positive_int(sfa.fenced_through_epoch)
+            or not isinstance(sfa.store_id, str)
+            or not sfa.store_id.strip()
+            or not _is_non_negative_int(sfa.head_tick)
+            or not _is_valid_sha256_hex(sfa.head_digest)
+            or not _is_valid_sha256_hex(sfa.evidence_digest)
+        ):
+            violations.append('invalid_storage_fence_attestation_type')
+        else:
+            sfa_head_tick = sfa.head_tick
+            if max_known_epoch is not None and sfa.fenced_through_epoch < max_known_epoch:
+                violations.append('storage_fence_attestation_stale_for_latest_epoch')
+            elif candidate_tick is not None and sfa.head_tick < candidate_tick:
+                violations.append('storage_fence_attestation_stale_for_candidate_tick')
+            elif not history_diverged and not epoch_regressed:
+                storage_write_fenced = True
+
+        # Independent Claim 2: compute_termination_attested (evaluated independently per mode).
+        compute_termination_attested = False
+
+        # Validate selected_entities & target_model_identities against candidate's own tick roster.
+        if proposal.selected_entities is not None:
+            if candidate_expected is None or proposal.selected_entities != candidate_expected.entities:
+                violations.append('partial_rollback_forbidden')
+
+        seen_target_models: set[str] = set()
+        clean_target_models: list[tuple[str, str]] = []
+        if not isinstance(proposal.target_model_identities, tuple):
+            violations.append('invalid_target_model_entry')
+            raw_target_models: tuple[Any, ...] = ()
+        else:
+            raw_target_models = proposal.target_model_identities
+        for entry in raw_target_models:
+            if not isinstance(entry, tuple) or len(entry) != 2:
+                violations.append('invalid_target_model_entry')
+                continue
+            eid, model_id = entry
+            if not isinstance(eid, str) or not eid.strip():
+                violations.append('invalid_target_model_entry')
+                continue
+            if not isinstance(model_id, str) or not model_id.strip():
+                violations.append('blank_target_model_identity')
+            if eid in seen_target_models:
+                violations.append('duplicate_target_model_entry')
+            if candidate_expected is not None and eid not in candidate_expected.entities:
+                violations.append('unknown_entity_in_target_models')
+            seen_target_models.add(eid)
+            if isinstance(model_id, str) and model_id.strip():
+                clean_target_models.append((eid, model_id))
+
         if candidate is not None:
-            if (
-                isinstance(proposal.authoritative_roster, frozenset)
-                and isinstance(proposal.authoritative_objects, frozenset)
-            ):
+            if isinstance(candidate.snapshot_id, str) and candidate.snapshot_id in snap_issues_by_id:
+                violations.extend(snap_issues_by_id[candidate.snapshot_id])
+            elif candidate_expected is not None:
                 violations.extend(
                     _check_snapshot_integrity(
                         candidate,
-                        proposal.authoritative_roster,
-                        proposal.authoritative_objects,
+                        candidate_expected.entities,
+                        candidate_expected.objects,
                     )
                 )
 
             cand_tick_ok = _is_non_negative_int(candidate.tick)
             cand_epoch_ok = _is_non_negative_int(candidate.epoch)
-            if cand_tick_ok:
-                candidate_tick = candidate.tick
 
             if (
                 valid_seed_digests
@@ -1304,7 +1638,7 @@ class DisasterGate:
                 violations.append('contradictory_continuous_process_with_model_swap')
 
             # Anti-cherry-picking rule: cannot choose an earlier snapshot when a newer valid
-            # complete whole-world snapshot exists.
+            # complete whole-world snapshot exists at its own authoritative tick roster.
             if cand_tick_ok and latest_valid_tick is not None and candidate.tick < latest_valid_tick:
                 violations.append('cherry_picking_earlier_snapshot')
 
@@ -1314,9 +1648,12 @@ class DisasterGate:
                 # D06: "存档未能完成时，不得退回旧档冒充无损接续。"
                 if att is not None:
                     violations.append('irreversibility_attestation_forbidden_in_normal_pause')
-                    if isinstance(att, IrreversibilityAttestation) and cand_tick_ok and att.lost_from_tick > candidate.tick:
+                    if isinstance(att, IrreversibilityAttestation) and cand_tick_ok and _is_non_negative_int(att.lost_from_tick) and att.lost_from_tick > candidate.tick:
                         violations.append('lossy_disguised_as_normal_pause')
                 if cand_tick_ok and max_known_tick is not None and max_known_tick > candidate.tick:
+                    violations.append('lossy_disguised_as_normal_pause')
+                if cand_tick_ok and sfa_head_tick is not None and sfa_head_tick > candidate.tick:
+                    violations.append('storage_head_ahead_of_candidate')
                     violations.append('lossy_disguised_as_normal_pause')
                 if cand_epoch_ok and max_known_epoch is not None and max_known_epoch > candidate.epoch:
                     violations.append('higher_epoch_artifact_present')
@@ -1333,6 +1670,26 @@ class DisasterGate:
                         ):
                             violations.append('unreconciled_same_tick_artifact')
                             break
+
+                # Compute-termination boundary in normal_pause_resume:
+                # - In-memory pause of the continuous same process: process did NOT terminate, so
+                #   compute_termination_attested stays False; passing a TerminationAttestation is contradictory.
+                # - Cold archive reload (original_process_continuous=False): MUST provide a valid
+                #   TerminationAttestation covering >= max_known_epoch so old compute cannot resume.
+                pred_term = proposal.predecessor_termination
+                if proposal.original_process_continuous is True:
+                    if pred_term is not None:
+                        violations.append('contradictory_termination_attestation_in_continuous_pause')
+                elif proposal.original_process_continuous is False:
+                    if pred_term is None:
+                        violations.append('missing_old_instance_termination_attestation')
+                    elif not _is_valid_termination_attestation(pred_term):
+                        violations.append('invalid_termination_attestation_type')
+                    elif max_known_epoch is not None and pred_term.previous_epoch < max_known_epoch:
+                        violations.append('termination_attestation_stale_for_latest_epoch')
+                    else:
+                        compute_termination_attested = True
+
             elif proposal.mode == 'disaster_recovery':
                 if proposal.original_process_continuous is True:
                     violations.append('disaster_recovery_cannot_claim_continuous_original_process')
@@ -1348,6 +1705,8 @@ class DisasterGate:
                             violations.append('irreversibility_attestation_does_not_cover_newer_progress')
                         if max_known_tick is not None and att.lost_from_tick < max_known_tick:
                             violations.append('irreversibility_attestation_does_not_cover_max_known_tick')
+                        if sfa_head_tick is not None and att.lost_from_tick < sfa_head_tick:
+                            violations.append('irreversibility_attestation_does_not_cover_storage_head')
 
                     # Every other snapshot at (tick, epoch) >= (candidate.tick, candidate.epoch)
                     # OR any higher-epoch artifact MUST be audited in att.newer_artifacts_checked.
@@ -1370,43 +1729,60 @@ class DisasterGate:
                             violations.append('newer_snapshots_not_audited_in_attestation')
 
                     term = att.old_instance_terminated
+                    termination_conflict = (
+                        proposal.predecessor_termination is not None
+                        and proposal.predecessor_termination != term
+                    )
+                    if termination_conflict:
+                        violations.append('conflicting_termination_attestations')
                     if term is None:
                         violations.append('missing_old_instance_termination_attestation')
-                    elif not isinstance(term, TerminationAttestation):
+                    elif not _is_valid_termination_attestation(term):
                         violations.append('invalid_termination_attestation_type')
                     elif max_known_epoch is not None and term.previous_epoch < max_known_epoch:
                         violations.append('termination_attestation_stale_for_latest_epoch')
+                    elif not termination_conflict:
+                        compute_termination_attested = True
 
         # Deduplicate while preserving deterministic order.
         unique_violations = tuple(dict.fromkeys(violations))
         admissible = len(unique_violations) == 0
 
         if valid_mode and isinstance(proposal.original_process_continuous, bool):
-            e3 = classify_continuity(
+            assessment = classify_continuity(
                 mode=proposal.mode,
                 original_process_continuous=proposal.original_process_continuous,
                 candidate=candidate,
                 target_model_identities=tuple(clean_target_models),
                 engineering_admissible=admissible,
+                storage_write_fenced=storage_write_fenced,
+                compute_termination_attested=compute_termination_attested,
             )
         else:
-            e3 = E3Classification(
-                e3_status=E3_STATUS_UNPROVEN,
+            assessment = ContinuityAssessment(
+                storage_write_fenced=storage_write_fenced,
+                compute_termination_attested=compute_termination_attested,
+                e3_subject_continuity=E3_STATUS_UNPROVEN,
                 engineering_continuity_tier='rejected_engineering_preconditions',
                 epistemic_factors=(
                     'audit_rejected_preconditions_unmet',
                     'original_process_continuity_absent',
                     'storage_integrity_cannot_prove_subjective_identity',
                 ),
+                non_substitutable_boundaries=NON_SUBSTITUTABLE_BOUNDARIES,
             )
 
-        return RecoveryAudit(
+        return DisasterAuditDecision(
             verdict='admissible_for_audit' if admissible else 'rejected',
-            e3_status=e3.e3_status,
-            engineering_continuity_tier=e3.engineering_continuity_tier,
+            storage_write_fenced=assessment.storage_write_fenced,
+            compute_termination_attested=assessment.compute_termination_attested,
+            e3_subject_continuity=assessment.e3_subject_continuity,
+            engineering_continuity_tier=assessment.engineering_continuity_tier,
             violations=unique_violations,
-            epistemic_factors=e3.epistemic_factors,
-            candidate_snapshot_id=proposal.candidate_snapshot_id,
+            epistemic_factors=assessment.epistemic_factors,
+            non_substitutable_boundaries=assessment.non_substitutable_boundaries,
+            candidate_snapshot_id=candidate_id_str,
             candidate_tick=candidate_tick,
             latest_valid_tick=latest_valid_tick,
+            uncovered_ticks=tuple(sorted(uncovered_ticks_set)),
         )

@@ -1,30 +1,39 @@
-"""Domain-agnostic endogenous salience, motor habit, prospective reminder, and forgetting substrate.
+"""Domain-agnostic endogenous salience, conjunctive episodic recall, habit readiness, and forgetting.
 
-Implements a non-normative tri-pathway cognitive substrate for C4 / M:
-1. Endogenous attentional salience (`SalienceStore`): learns cue-feature attentional capture
-   purely from personal embodied co-occurrence across separate interoceptive relief/shock
-   channels (never collapsed into a developer reward scalar) and epistemic prediction surprise
-   (Anderson et al. 2011; Berridge 2007; Gottlieb & Oudeyer 2018), with non-destructive
-   inhibitory extinction under neutral exposure (Bouton 2004) and bounded latent inhibition
-   under prior cue exposures (Lubow & Moore 1959). Stored trace coordinates are deterministically
-   quantized onto a dyadic fixed-point rational grid (`QUANTUM_DENOMINATOR = 2**32`) via exact
-   integer round-half-even so denominators remain O(1) across arbitrarily long histories (D06).
-2. Procedural motor habits (`HabitStore`): context-action repetition restricted strictly to
-   non-social physical steps (D11/D12), supporting immediate single-tick suppression, gradual
-   weakening via explicit personal correction, and tie-abstention under competing habits
-   (Daw et al. 2005). Never mints a permit and never attaches a retrospective purpose.
-3. Prospective commitments (`ProspectiveStore`): explicit unresolved personal reminders
-   retrieved by perceived cues or logical tick (Einstein & McDaniel 2005), resolved ONLY by
-   personal completion belief or explicit personal withdrawal (never fixed-date silent deletion).
-4. Declarative archive (`EpisodicArchive` & `forget_episodes`): separates declarative episodic
-   recall from non-declarative salience/habit traces (Squire 2004) without ever fabricating
-   forgotten ticks or episode details.
+Implements a non-normative multi-pathway cognitive substrate for C4 / M:
+1. Marginal single-cue salience (`SalienceStore`): intentionally a LOSSY single-cue marginal layer
+   that learns per-cue, per-channel interoceptive relief/shock and epistemic surprise traces
+   (never collapsed into a developer reward scalar; Anderson et al. 2011; Berridge 2007;
+   Gottlieb & Oudeyer 2018), with non-destructive inhibitory extinction (Bouton 2004), bounded
+   latent inhibition (Lubow & Moore 1959), and deterministic dyadic fixed-point quantization
+   (`QUANTUM_DENOMINATOR = 2**32`) via exact integer round-half-even (D06). Because it tracks
+   single-cue marginals without pre-building O(2^k) combinatorial tables, it cannot by itself
+   separate XOR / higher-order conjunctive cue interactions.
+2. On-demand read-only conjunctive co-occurrence recall (`query_conjunctive_cooccurrence`):
+   scans only still-retained episodes in `EpisodicArchive` in worst-case O(E^2 * |C|) time
+   (at most E distinct observed intersection keys, never enumerating O(2^k) cue subsets) against
+   currently perceived cues to recover exact multi-cue co-occurrences and observed factual outcomes
+   without pre-allocating exponential tables and without inferring preference from neutral labels.
+   When episodes are declaratively forgotten, conjunctive recall returns empty (never fabricated),
+   while single-cue marginal traces may still persist (Squire 2004).
+3. Comparative non-social habit readiness (`HabitStore` & `prepare_habit` -> `HabitReadinessReport`):
+   strictly restricted to non-social physical steps (D11/D12; rejects all `SOCIAL_VERBS`, peer,
+   resource, and qty transfer fields). Returns ALL context-matched non-social habit candidates
+   with strength, repetitions, overrides, and deterministic `habit_ref` provenance for downstream
+   comparison — NEVER selecting a winning command, NEVER masking lower-strength or non-habitual
+   legal acts, and enforcing `is_permit == False`, `is_explicit_intention == False`,
+   `purpose_matter_id is None`.
+4. Prospective commitments (`ProspectiveStore`): explicit unresolved personal reminders retrieved
+   by perceived cues or logical tick (Einstein & McDaniel 2005), resolved ONLY by personal
+   completion belief or explicit personal withdrawal (never fixed-date silent deletion).
 
 Zero author-prescribed behavior controller, zero domain nouns, zero scalar reward formula,
 zero permit minting, zero option pruning, zero closed-loop runner, zero retired Frame 01 imports.
 """
+from collections import Counter
 from dataclasses import dataclass, replace
 from fractions import Fraction
+import hashlib
 import json
 
 try:
@@ -70,9 +79,16 @@ COMMITMENT_RECALL_STATUSES = frozenset({
     'unrecalled_no_retained_episodes',
     'archive_not_queried',
 })
+CONJUNCTIVE_RECALL_STATUSES = frozenset({
+    'recalled',
+    'insufficient_cues',
+    'no_retained_conjunction',
+    'unrecalled_after_forgetting',
+    'archive_not_queried',
+})
 RECALL_STATUSES = CUE_RECALL_STATUSES | COMMITMENT_RECALL_STATUSES
 
-_ACT_KEYS = frozenset({'verb', 'target', 'peer'})
+_ACT_KEYS = frozenset({'verb', 'target', 'peer', 'resource', 'qty'})
 _SALIENCE_STORE_KEYS = frozenset({
     'owner', 'acquisition_rate', 'extinction_rate', 'capture_threshold',
     'cue_exposures', 'traces',
@@ -96,7 +112,7 @@ _COMMITMENT_KEYS = frozenset({
 _ARCHIVE_KEYS = frozenset({'owner', 'forgotten_count', 'episodes'})
 _EPISODE_KEYS = frozenset({
     'episode_id', 'owner', 'tick', 'context_key', 'cues', 'act',
-    'channel_shifts', 'epistemic_surprise', 'matter_id', 'note',
+    'channel_shifts', 'epistemic_surprise', 'outcome_tags', 'matter_id', 'note',
 })
 _CHANNEL_SHIFT_KEYS = frozenset({'channel', 'valence', 'magnitude'})
 
@@ -157,8 +173,8 @@ def _check_non_social_act(act: Act, extra_social_verbs: frozenset[str] = frozens
     if type(act) is not Act:
         raise HandoffError('expected Act')
     forbidden = SOCIAL_VERBS | extra_social_verbs
-    if act.verb in forbidden or act.peer != '':
-        raise HandoffError(f'motor habit cannot cover social or peer-directed act: {act.verb!r}')
+    if act.verb in forbidden or act.peer != '' or act.resource != '' or act.qty != 0:
+        raise HandoffError(f'motor habit cannot cover social or transfer act: {act.verb!r}')
 
 
 def _validate_legal_acts(legal_acts) -> None:
@@ -193,8 +209,8 @@ def _validate_recall_fields(
             raise HandoffError('recalled_ticks must be strictly ascending')
 
 
-def _act_sort_key(act: Act) -> tuple[str, tuple[int, int] | tuple[()], str]:
-    return (act.verb, act.target if act.target is not None else (), act.peer)
+def _act_sort_key(act: Act) -> tuple[str, tuple[int, int] | tuple[()], str, str, int]:
+    return (act.verb, act.target if act.target is not None else (), act.peer, act.resource, act.qty)
 
 
 def _reject_json_constant(token: str):
@@ -252,6 +268,8 @@ def _encode_act(act: Act | None) -> dict | None:
         'verb': act.verb,
         'target': list(act.target) if act.target is not None else None,
         'peer': act.peer,
+        'resource': act.resource,
+        'qty': act.qty,
     }
 
 
@@ -263,7 +281,27 @@ def _decode_act(raw) -> Act | None:
     if raw_target is not None and type(raw_target) is not list:
         raise HandoffError('invalid encoded act target')
     target = tuple(raw_target) if raw_target is not None else None
-    return Act(verb=obj['verb'], target=target, peer=obj['peer'])
+    return Act(
+        verb=obj['verb'],
+        target=target,
+        peer=obj['peer'],
+        resource=obj['resource'],
+        qty=obj['qty'],
+    )
+
+
+def habit_basis_ref(owner: str, context_key: str, act: Act) -> str:
+    """Deterministic auditable provenance ID for one non-social `(owner, context_key, act)` habit."""
+    if not label(owner) or not label(context_key):
+        raise HandoffError('invalid habit_basis_ref inputs')
+    _check_non_social_act(act)
+    payload = canonical_json({
+        'owner': owner,
+        'context_key': context_key,
+        'act': _encode_act(act),
+    })
+    digest = hashlib.sha256(payload.encode('utf-8')).hexdigest()[:16]
+    return f'habit:{digest}'
 
 
 @dataclass(frozen=True)
@@ -293,7 +331,7 @@ class PerceivedCue:
 
 @dataclass(frozen=True)
 class SalienceTrace:
-    """Non-declarative cue-channel trace. Intentionally stores NO ticks or episode details."""
+    """Lossy single-cue marginal trace. Intentionally stores NO ticks or episode details."""
     cue: str
     provenance: str
     channel: str
@@ -324,7 +362,12 @@ class SalienceTrace:
 
 @dataclass(frozen=True)
 class SalienceStore:
-    """Per-entity non-declarative cue salience store across independent channels."""
+    """Per-entity lossy single-cue marginal salience store across independent channels.
+
+    Explicit boundary: tracks single-cue marginals only (avoiding O(2^k) persistent combination
+    tables). Higher-order / XOR cue interactions are resolved on demand from still-retained
+    episodes via `query_conjunctive_cooccurrence`.
+    """
     owner: str
     traces: tuple[SalienceTrace, ...] = ()
     cue_exposures: tuple[tuple[str, int], ...] = ()
@@ -377,7 +420,7 @@ class SalienceStore:
         channel_shifts: tuple[ChannelShift, ...] = (),
         epistemic_surprise: Fraction = Fraction(0),
     ) -> 'SalienceStore':
-        """Update non-declarative cue traces strictly from this entity's embodied experience.
+        """Update single-cue marginal traces strictly from this entity's embodied experience.
 
         - Perceived cues paired with a channel shift reinforce that channel's excitatory trace
           and release prior inhibition on that trace.
@@ -484,7 +527,7 @@ class HabitEntry:
         _check_non_social_act(self.act)
 
     @property
-    def sort_key(self) -> tuple[str, tuple[str, tuple[int, int] | tuple[()], str]]:
+    def sort_key(self) -> tuple[str, tuple[str, tuple[int, int] | tuple[()], str, str, int]]:
         return (self.context_key, _act_sort_key(self.act))
 
 
@@ -737,7 +780,10 @@ class ProspectiveStore:
 
 @dataclass(frozen=True)
 class Episode:
-    """Declarative episodic record with explicit tick, cues, and optional note."""
+    """Declarative episodic record with explicit tick, cues, factual outcomes, and optional note.
+
+    `outcome_tags` holds uninterpreted personal reading tags (never mapped to good/bad preference).
+    """
     episode_id: str
     owner: str
     tick: int
@@ -746,6 +792,7 @@ class Episode:
     act: Act | None = None
     channel_shifts: tuple[ChannelShift, ...] = ()
     epistemic_surprise: Fraction = Fraction(0)
+    outcome_tags: tuple[str, ...] = ()
     matter_id: str = ''
     note: str = ''
 
@@ -760,6 +807,8 @@ class Episode:
                 or type(self.note) is not str):
             raise HandoffError('invalid episode')
         _unique_labels(self.cues)
+        _unique_labels(self.outcome_tags)
+        object.__setattr__(self, 'outcome_tags', tuple(sorted(self.outcome_tags)))
         seen_channels: set[str] = set()
         for shift in self.channel_shifts:
             if shift.channel in seen_channels:
@@ -767,6 +816,17 @@ class Episode:
             seen_channels.add(shift.channel)
         object.__setattr__(self, 'epistemic_surprise',
                            _exact_fraction(self.epistemic_surprise, allow_zero=True, max_one=True))
+
+    def factual_outcome_labels(self) -> tuple[str, ...]:
+        """Value-neutral factual outcome labels observed in this episode (no preference inference)."""
+        items: list[str] = [f'tag:{t}' for t in self.outcome_tags]
+        for s in sorted(self.channel_shifts, key=lambda x: (x.channel, x.valence)):
+            items.append(f'channel:{s.channel}:{s.valence}')
+        if self.epistemic_surprise > 0:
+            items.append('epistemic:surprise')
+        if not items:
+            items.append('neutral')
+        return tuple(sorted(set(items)))
 
 
 @dataclass(frozen=True)
@@ -842,8 +902,9 @@ def forget_episodes(
 ) -> EpisodicArchive:
     """Declaratively forget matching episodes without altering non-declarative stores.
 
-    Removed ticks, cues, and notes are genuinely absent from the returned archive so
-    downstream surfacing can never fabricate forgotten dates (Squire 2004).
+    Removed ticks, cues, outcome_tags, and notes are genuinely absent from the returned archive
+    so downstream surfacing and conjunctive recall can never fabricate forgotten dates or joint
+    associations (Squire 2004).
     """
     if type(archive) is not EpisodicArchive:
         raise HandoffError('expected EpisodicArchive')
@@ -864,6 +925,106 @@ def forget_episodes(
         else:
             kept.append(ep)
     return EpisodicArchive(archive.owner, tuple(kept), archive.forgotten_count + removed)
+
+
+@dataclass(frozen=True)
+class ConjunctiveRecall:
+    """On-demand read-only multi-cue co-occurrence recall from still-retained episodes.
+
+    Preserves exact matched cue sets, value-neutral observed outcome counts, and episode
+    provenance without pre-allocating O(2^k) persistent combination tables and without
+    inferring preference or good/bad valence from outcome labels.
+    """
+    matched_cues: tuple[str, ...]
+    observed_outcomes: tuple[tuple[str, int], ...]
+    recalled_episode_ids: tuple[str, ...]
+    recalled_ticks: tuple[int, ...]
+    declarative_recall: str = 'recalled'
+
+    def __post_init__(self):
+        _unique_labels(self.matched_cues)
+        if len(self.matched_cues) < 2 or self.matched_cues != tuple(sorted(self.matched_cues)):
+            raise HandoffError('conjunctive matched_cues must contain >= 2 sorted unique labels')
+        if type(self.observed_outcomes) is not tuple or not self.observed_outcomes:
+            raise HandoffError('observed_outcomes must be non-empty tuple')
+        out_keys = []
+        for row in self.observed_outcomes:
+            if (type(row) is not tuple or len(row) != 2
+                    or not label(row[0]) or not natural(row[1]) or row[1] == 0):
+                raise HandoffError('invalid observed_outcomes entry')
+            out_keys.append(row[0])
+        if len(set(out_keys)) != len(out_keys) or out_keys != sorted(out_keys):
+            raise HandoffError('observed_outcomes must be unique and canonically ordered')
+        _validate_recall_fields(
+            self.declarative_recall,
+            self.recalled_episode_ids,
+            self.recalled_ticks,
+            frozenset({'recalled'}),
+        )
+
+
+def query_conjunctive_cooccurrence(
+    perceived_cues: tuple[PerceivedCue, ...],
+    episodic_archive: EpisodicArchive,
+    tick: int,
+    *,
+    min_cue_arity: int = 2,
+) -> tuple[ConjunctiveRecall, ...]:
+    """On-demand read-only scan of retained episodes for multi-cue co-occurrences.
+
+    Scans retained episodes directly (at most O(E) distinct observed intersections — never
+    enumerating 2^k subsets of `perceived_cues`). For each observed intersection S with
+    |S| >= min_cue_arity, collects ALL retained episodes containing every cue in S, reporting
+    factual observed outcome counts and exact episode IDs/ticks. Rejects future episodes.
+    """
+    if (type(perceived_cues) is not tuple
+            or any(type(p) is not PerceivedCue for p in perceived_cues)
+            or type(episodic_archive) is not EpisodicArchive
+            or not natural(tick)
+            or type(min_cue_arity) is not int or min_cue_arity < 2):
+        raise HandoffError('invalid conjunctive co-occurrence query inputs')
+    if episodic_archive.episodes and episodic_archive.episodes[-1].tick > tick:
+        raise HandoffError('episodic archive contains future episode beyond query tick')
+
+    seen_pairs: set[tuple[str, str]] = set()
+    for p in perceived_cues:
+        pair = (p.cue, p.locus)
+        if pair in seen_pairs:
+            raise HandoffError(f'duplicate perceived cue at same locus: {pair}')
+        seen_pairs.add(pair)
+
+    current_cues = {p.cue for p in perceived_cues}
+    if len(current_cues) < min_cue_arity or not episodic_archive.episodes:
+        return ()
+
+    # Discover only cue intersections that actually occurred in retained episodes (<= E keys).
+    observed_sets: set[tuple[str, ...]] = set()
+    ep_cue_sets: list[tuple[Episode, frozenset[str]]] = []
+    for ep in episodic_archive.episodes:
+        ep_set = frozenset(ep.cues)
+        ep_cue_sets.append((ep, ep_set))
+        shared = current_cues & ep_set
+        if len(shared) >= min_cue_arity:
+            observed_sets.add(tuple(sorted(shared)))
+
+    if not observed_sets:
+        return ()
+
+    recalls: list[ConjunctiveRecall] = []
+    for matched in sorted(observed_sets, key=lambda s: (-len(s), s)):
+        req = frozenset(matched)
+        matching_eps = [ep for ep, ep_set in ep_cue_sets if req <= ep_set]
+        outcome_counts: Counter[str] = Counter()
+        for ep in matching_eps:
+            for lbl in ep.factual_outcome_labels():
+                outcome_counts[lbl] += 1
+        recalls.append(ConjunctiveRecall(
+            matched_cues=matched,
+            observed_outcomes=tuple(sorted(outcome_counts.items())),
+            recalled_episode_ids=tuple(ep.episode_id for ep in matching_eps),
+            recalled_ticks=tuple(ep.tick for ep in matching_eps),
+        ))
+    return tuple(recalls)
 
 
 @dataclass(frozen=True)
@@ -892,7 +1053,7 @@ class ChannelSignal:
 
 @dataclass(frozen=True)
 class CueCapture:
-    """Non-normative attentional capture notice for one perceived cue occurrence."""
+    """Non-normative single-cue marginal attentional capture notice for one perceived cue."""
     cue: str
     locus: str
     signals: tuple[ChannelSignal, ...]
@@ -954,10 +1115,11 @@ class CommitmentTrigger:
 
 @dataclass(frozen=True)
 class AttentionReport:
-    """Non-normative attentional & prospective surfacing report.
+    """Non-normative attentional, conjunctive episodic, and prospective surfacing report.
 
-    Preserves `legal_acts` verbatim without pruning, canonically orders `all_perceived_cues`
-    by `(cue, locus)`, and NEVER mints a permit or choice.
+    Outputs single-cue marginal captures (`captured_cues` / `.captures`) side-by-side with
+    on-demand multi-cue `conjunctive_recalls` from `EpisodicArchive`. Preserves `legal_acts`
+    verbatim without pruning, canonically orders `all_perceived_cues`, and NEVER mints a permit.
     """
     owner: str
     tick: int
@@ -965,6 +1127,14 @@ class AttentionReport:
     triggered_commitments: tuple[CommitmentTrigger, ...]
     all_perceived_cues: tuple[PerceivedCue, ...]
     legal_acts: frozenset[Act | None]
+    conjunctive_recalls: tuple[ConjunctiveRecall, ...] = ()
+    conjunctive_recall_status: str = 'archive_not_queried'
+    is_permit: bool = False
+
+    @property
+    def captures(self) -> tuple[CueCapture, ...]:
+        """Alias for single-cue marginal captures surfaced alongside `conjunctive_recalls`."""
+        return self.captured_cues
 
     def __post_init__(self):
         if (not label(self.owner) or not natural(self.tick)
@@ -973,51 +1143,130 @@ class AttentionReport:
                 or type(self.triggered_commitments) is not tuple
                 or any(type(t) is not CommitmentTrigger for t in self.triggered_commitments)
                 or type(self.all_perceived_cues) is not tuple
-                or any(type(p) is not PerceivedCue for p in self.all_perceived_cues)):
+                or any(type(p) is not PerceivedCue for p in self.all_perceived_cues)
+                or type(self.conjunctive_recalls) is not tuple
+                or any(type(r) is not ConjunctiveRecall for r in self.conjunctive_recalls)
+                or self.conjunctive_recall_status not in CONJUNCTIVE_RECALL_STATUSES
+                or self.is_permit is not False):
             raise HandoffError('invalid attention report')
         _validate_legal_acts(self.legal_acts)
         pairs = [(p.cue, p.locus) for p in self.all_perceived_cues]
         if len(set(pairs)) != len(pairs) or pairs != sorted(pairs):
             raise HandoffError('all_perceived_cues must be unique and canonically ordered')
+        if self.conjunctive_recall_status == 'recalled':
+            if not self.conjunctive_recalls:
+                raise HandoffError('recalled conjunctive status requires non-empty conjunctive_recalls')
+        else:
+            if self.conjunctive_recalls:
+                raise HandoffError('non-recalled conjunctive status cannot carry conjunctive_recalls')
+        conj_keys = [(-len(r.matched_cues), r.matched_cues) for r in self.conjunctive_recalls]
+        if len(set(conj_keys)) != len(conj_keys) or conj_keys != sorted(conj_keys):
+            raise HandoffError('conjunctive_recalls must be unique and canonically ordered')
 
 
 @dataclass(frozen=True)
-class PreparedHabit:
-    """Single non-social physical motor step prepared by procedural habit.
+class HabitCandidate:
+    """One read-only non-social habit cue for comparative inspection (NEVER a permit).
 
-    Explicitly tagged as `habit_prepared`, NEVER an explicit intention, NEVER attached
-    to a retrospective purpose, and NEVER a permit.
+    Carries deterministic `habit_ref` provenance, strength, practice/override counts, and
+    hard non-authority invariants (`is_permit=False`, `is_explicit_intention=False`,
+    `purpose_matter_id=None`).
     """
+    habit_ref: str
     owner: str
     context_key: str
     act: Act
     strength: Fraction
     repetitions: int
     overrides: int
+    meets_readiness_cue: bool
+    suppressed_this_tick: bool
+    legal_this_tick: bool
     origin: str = 'habit_prepared'
+    is_permit: bool = False
     is_explicit_intention: bool = False
     purpose_matter_id: None = None
     recalled_episode_ids: tuple[str, ...] = ()
     declarative_recall: str = 'archive_not_queried'
 
     def __post_init__(self):
-        if (not label(self.owner) or not label(self.context_key)
+        if (not label(self.habit_ref) or not label(self.owner) or not label(self.context_key)
                 or type(self.act) is not Act
                 or type(self.strength) is not Fraction or not (0 <= self.strength <= 1)
                 or self.strength.denominator > QUANTUM_DENOMINATOR
                 or not natural(self.repetitions) or self.repetitions == 0
                 or not natural(self.overrides)
+                or type(self.meets_readiness_cue) is not bool
+                or type(self.suppressed_this_tick) is not bool
+                or type(self.legal_this_tick) is not bool
                 or self.origin != 'habit_prepared'
+                or self.is_permit is not False
                 or self.is_explicit_intention is not False
                 or self.purpose_matter_id is not None):
-            raise HandoffError('invalid prepared habit')
+            raise HandoffError('invalid habit candidate')
         _check_non_social_act(self.act)
+        if self.habit_ref != habit_basis_ref(self.owner, self.context_key, self.act):
+            raise HandoffError('habit_ref disagrees with (owner, context_key, act)')
         _validate_recall_fields(
             self.declarative_recall,
             self.recalled_episode_ids,
             None,
             CUE_RECALL_STATUSES,
         )
+
+
+@dataclass(frozen=True)
+class HabitReadinessReport:
+    """Comparative read-only habit readiness cues for one context (NEVER an execution permit).
+
+    Lists ALL context-matched non-social habits (`candidates`) regardless of threshold so
+    thresholding never silently hides weaker habits, while preserving `legal_acts` verbatim so
+    non-habitual legal actions are never masked. `ready_candidates` marks the subset that are
+    legal, unsuppressed this tick, and above the advisory readiness cue parameters.
+    """
+    owner: str
+    context_key: str
+    candidates: tuple[HabitCandidate, ...]
+    ready_candidates: tuple[HabitCandidate, ...]
+    has_top_strength_tie: bool
+    legal_acts: frozenset[Act | None]
+    is_permit: bool = False
+
+    def __post_init__(self):
+        if (not label(self.owner) or not label(self.context_key)
+                or type(self.candidates) is not tuple
+                or any(type(c) is not HabitCandidate for c in self.candidates)
+                or type(self.ready_candidates) is not tuple
+                or any(type(c) is not HabitCandidate for c in self.ready_candidates)
+                or type(self.has_top_strength_tie) is not bool
+                or self.is_permit is not False):
+            raise HandoffError('invalid habit readiness report')
+        _validate_legal_acts(self.legal_acts)
+        seen_acts: set[Act] = set()
+        sort_keys = []
+        for c in self.candidates:
+            if c.owner != self.owner or c.context_key != self.context_key:
+                raise HandoffError('unbound habit candidate in readiness report')
+            if c.act in seen_acts:
+                raise HandoffError('duplicate act in habit readiness candidates')
+            if c.legal_this_tick != (c.act in self.legal_acts):
+                raise HandoffError('habit candidate legal_this_tick disagrees with legal_acts')
+            seen_acts.add(c.act)
+            sort_keys.append((-c.strength, _act_sort_key(c.act)))
+        if sort_keys != sorted(sort_keys):
+            raise HandoffError('habit candidates must be canonically ordered by (-strength, act)')
+        expected_ready = tuple(
+            c for c in self.candidates
+            if c.legal_this_tick and not c.suppressed_this_tick and c.meets_readiness_cue
+        )
+        if self.ready_candidates != expected_ready:
+            raise HandoffError('ready_candidates disagrees with candidate readiness flags')
+        expected_tie = (
+            len(self.ready_candidates) >= 2
+            and self.ready_candidates[0].strength == self.ready_candidates[1].strength
+        )
+        if self.has_top_strength_tie != expected_tie:
+            raise HandoffError('has_top_strength_tie disagrees with ready_candidates')
 
 
 def surface_attention(
@@ -1030,11 +1279,13 @@ def surface_attention(
     *,
     episodic_archive: EpisodicArchive | None = None,
     active_channels: frozenset[str] = frozenset(),
+    min_conjunctive_arity: int = 2,
 ) -> AttentionReport:
-    """Non-normatively surface captured sensory cues and triggered prospective commitments.
+    """Non-normatively surface single-cue marginal captures, on-demand conjunctive recalls,
+    and triggered prospective commitments.
 
     Never prunes `legal_acts`, never mints permits, never leaks future commitments/episodes,
-    and never fabricates forgotten dates.
+    and never fabricates forgotten dates or forgotten joint associations.
     """
     if (not label(owner) or not natural(tick)
             or type(perceived_cues) is not tuple
@@ -1043,7 +1294,8 @@ def surface_attention(
             or type(prospective_store) is not ProspectiveStore
             or (episodic_archive is not None and type(episodic_archive) is not EpisodicArchive)
             or type(active_channels) is not frozenset
-            or any(not label(ch) for ch in active_channels)):
+            or any(not label(ch) for ch in active_channels)
+            or type(min_conjunctive_arity) is not int or min_conjunctive_arity < 2):
         raise HandoffError('invalid surface_attention inputs')
     _validate_legal_acts(legal_acts)
     if (salience_store.owner != owner or prospective_store.owner != owner
@@ -1119,6 +1371,23 @@ def surface_attention(
         key=lambda c: (-c.peak_strength, c.cue, c.locus),
     ))
 
+    if episodic_archive is None:
+        conj_recalls: tuple[ConjunctiveRecall, ...] = ()
+        conj_status = 'archive_not_queried'
+    elif len({p.cue for p in canonical_perceived}) < min_conjunctive_arity:
+        conj_recalls = ()
+        conj_status = 'insufficient_cues'
+    else:
+        conj_recalls = query_conjunctive_cooccurrence(
+            canonical_perceived, episodic_archive, tick, min_cue_arity=min_conjunctive_arity
+        )
+        if conj_recalls:
+            conj_status = 'recalled'
+        elif episodic_archive.forgotten_count > 0:
+            conj_status = 'unrecalled_after_forgetting'
+        else:
+            conj_status = 'no_retained_conjunction'
+
     cue_to_loci: dict[str, list[str]] = {}
     for p in canonical_perceived:
         cue_to_loci.setdefault(p.cue, []).append(p.locus)
@@ -1168,6 +1437,9 @@ def surface_attention(
         triggered_commitments=ordered_triggers,
         all_perceived_cues=canonical_perceived,
         legal_acts=legal_acts,
+        conjunctive_recalls=conj_recalls,
+        conjunctive_recall_status=conj_status,
+        is_permit=False,
     )
 
 
@@ -1180,11 +1452,11 @@ def prepare_habit(
     suppressed_acts: frozenset[Act] = frozenset(),
     explicit_override_all: bool = False,
     episodic_archive: EpisodicArchive | None = None,
-) -> PreparedHabit | None:
-    """Prepare at most one non-social physical step if threshold met and not suppressed.
+) -> HabitReadinessReport:
+    """Return a read-only comparative `HabitReadinessReport` for all context-matched habits.
 
-    Returns None when suppressed, when no legal non-social habit meets threshold, or when
-    multiple competing habits tie at the top strength (leaving resolution to deliberation).
+    Does NOT pick a single winning instruction, does NOT grant an execution permit
+    (`is_permit == False`), and does NOT hide lower-strength habits or non-habitual legal acts.
     When `tick` is provided alongside `episodic_archive`, rejects future episodes (`ep.tick > tick`).
     """
     if (type(store) is not HabitStore or not label(context_key)
@@ -1200,49 +1472,63 @@ def prepare_habit(
     if (tick is not None and episodic_archive is not None
             and episodic_archive.episodes and episodic_archive.episodes[-1].tick > tick):
         raise HandoffError('episodic archive contains future episode beyond query tick')
-    if explicit_override_all:
-        return None
 
-    candidates: list[HabitEntry] = []
     forbidden = SOCIAL_VERBS | store.social_verbs
+    matched: list[HabitEntry] = []
     for entry in store.entries:
         if entry.context_key != context_key:
             continue
-        if entry.act.verb in forbidden or entry.act.peer != '':
+        if (entry.act.verb in forbidden or entry.act.peer != ''
+                or entry.act.resource != '' or entry.act.qty != 0):
             continue
-        if entry.act not in legal_acts or entry.act in suppressed_acts:
-            continue
-        if entry.repetitions < store.min_repetitions:
-            continue
-        if entry.strength < store.preparation_threshold:
-            continue
-        candidates.append(entry)
+        matched.append(entry)
+    matched.sort(key=lambda e: (-e.strength, _act_sort_key(e.act)))
 
-    if not candidates:
-        return None
+    candidates: list[HabitCandidate] = []
+    for entry in matched:
+        is_legal = entry.act in legal_acts
+        is_suppressed = explicit_override_all or (entry.act in suppressed_acts)
+        meets_cue = (
+            entry.repetitions >= store.min_repetitions
+            and entry.strength >= store.preparation_threshold
+        )
+        if episodic_archive is None:
+            rec_ids: tuple[str, ...] = ()
+            rec_status = 'archive_not_queried'
+        else:
+            eps = episodic_archive.recall_by_context_act(context_key, entry.act)
+            rec_ids = tuple(ep.episode_id for ep in eps)
+            rec_status = 'recalled' if eps else 'unrecalled_nondeclarative_trace'
+        candidates.append(HabitCandidate(
+            habit_ref=habit_basis_ref(store.owner, context_key, entry.act),
+            owner=store.owner,
+            context_key=context_key,
+            act=entry.act,
+            strength=entry.strength,
+            repetitions=entry.repetitions,
+            overrides=entry.overrides,
+            meets_readiness_cue=meets_cue,
+            suppressed_this_tick=is_suppressed,
+            legal_this_tick=is_legal,
+            recalled_episode_ids=rec_ids,
+            declarative_recall=rec_status,
+        ))
 
-    candidates.sort(key=lambda e: (-e.strength, e.sort_key))
-    if len(candidates) >= 2 and candidates[0].strength == candidates[1].strength:
-        return None
+    ordered_candidates = tuple(candidates)
+    ready = tuple(
+        c for c in ordered_candidates
+        if c.legal_this_tick and not c.suppressed_this_tick and c.meets_readiness_cue
+    )
+    has_tie = len(ready) >= 2 and ready[0].strength == ready[1].strength
 
-    top = candidates[0]
-    if episodic_archive is None:
-        rec_ids: tuple[str, ...] = ()
-        rec_status = 'archive_not_queried'
-    else:
-        eps = episodic_archive.recall_by_context_act(context_key, top.act)
-        rec_ids = tuple(ep.episode_id for ep in eps)
-        rec_status = 'recalled' if eps else 'unrecalled_nondeclarative_trace'
-
-    return PreparedHabit(
+    return HabitReadinessReport(
         owner=store.owner,
         context_key=context_key,
-        act=top.act,
-        strength=top.strength,
-        repetitions=top.repetitions,
-        overrides=top.overrides,
-        recalled_episode_ids=rec_ids,
-        declarative_recall=rec_status,
+        candidates=ordered_candidates,
+        ready_candidates=ready,
+        has_top_strength_tie=has_tie,
+        legal_acts=legal_acts,
+        is_permit=False,
     )
 
 
@@ -1428,6 +1714,7 @@ def encode_episodic_archive(archive: EpisodicArchive) -> str:
                     for s in ep.channel_shifts
                 ],
                 'epistemic_surprise': _encode_fraction(ep.epistemic_surprise),
+                'outcome_tags': list(ep.outcome_tags),
                 'matter_id': ep.matter_id,
                 'note': ep.note,
             }
@@ -1443,7 +1730,8 @@ def decode_episodic_archive(raw: str) -> EpisodicArchive:
     episodes = []
     for ep in data['episodes']:
         obj = _require_keys(ep, _EPISODE_KEYS, 'episode')
-        if type(obj['cues']) is not list or type(obj['channel_shifts']) is not list:
+        if (type(obj['cues']) is not list or type(obj['channel_shifts']) is not list
+                or type(obj['outcome_tags']) is not list):
             raise HandoffError('invalid encoded episode lists')
         shifts = []
         for s in obj['channel_shifts']:
@@ -1460,6 +1748,7 @@ def decode_episodic_archive(raw: str) -> EpisodicArchive:
             act=_decode_act(obj['act']),
             channel_shifts=tuple(shifts),
             epistemic_surprise=_decode_fraction(obj['epistemic_surprise']),
+            outcome_tags=tuple(obj['outcome_tags']),
             matter_id=obj['matter_id'],
             note=obj['note'],
         ))

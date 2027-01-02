@@ -1,16 +1,13 @@
 """Logical Execution Time (LET) cross-tick deliberation session (Henzinger et al. 2003).
 
-Allows a single explicit thinking process to span multiple world ticks while the body
-continues an already-authorized non-social physical program — without per-step model calls
-and without wall-clock nondeterminism (D06).
-
-Key boundary guarantees:
-- Progress is measured strictly in deterministic logical quanta, never host wall clock.
-- Incoming world updates (e.g. Delivery("屋顶漏雨"), visible tile/occupant changes, or
-  post-tick PersonalReceipt deliveries/deltas arriving mid-thought) are appended to
-  `incoming_updates` for the entity's next logical quantum — NEVER automatically revoking
-  an ongoing footstep and NEVER deciding for the entity.
-- Substrate failure mid-thought returns HostFault preserving exact pre-fault session state.
+Redesigned from first principles after PR #58 architectural review:
+- Strictly separates engineering compute-budget exhaustion (`paused_budget_exhausted`) from
+  genuine cognitive completion (`completed`) and voluntary yielding (`yielded`). Exhausting
+  `budget_steps` without explicit `completed=True` NEVER records `completed`!
+- A `paused_budget_exhausted` session preserves exact incomplete progress and can resume via
+  `extend_budget(session, additional_steps)` when new logical quanta are allocated.
+- Incoming world updates (deliveries, visible changes, receipt deltas) are attached strictly
+  as informational premise updates — NEVER canceling the session or deciding for the entity.
 """
 from dataclasses import dataclass, replace
 import json
@@ -48,8 +45,7 @@ except ImportError:
         view_digest,
     )
 
-# Strictly aligned with handoff.DELIB_STATUSES (non-idle states).
-SESSION_STATES = frozenset({'in_progress', 'completed', 'yielded'})
+SESSION_STATES = frozenset({'in_progress', 'paused_budget_exhausted', 'completed', 'yielded'})
 PREMISE_UPDATE_KINDS = frozenset({
     'delivery',
     'body_change',
@@ -132,6 +128,7 @@ class ThoughtSession:
                 or self.budget_steps < 1 or self.logical_step > self.budget_steps
                 or self.status not in SESSION_STATES
                 or (self.status == 'in_progress' and self.logical_step == self.budget_steps)
+                or (self.status == 'paused_budget_exhausted' and self.logical_step != self.budget_steps)
                 or (self.status == 'completed' and self.logical_step == 0)
                 or type(self.notes) is not tuple or any(type(n) is not str for n in self.notes)
                 or type(self.incoming_updates) is not tuple
@@ -158,7 +155,7 @@ class QuantumResult:
 
 
 def to_deliberation_status(session: ThoughtSession) -> DeliberationStatus:
-    """Pure lossless bridge from ThoughtSession to handoff.DeliberationStatus (Channel 2)."""
+    """Pure lossless bridge from ThoughtSession to handoff.DeliberationStatus."""
     if type(session) is not ThoughtSession:
         raise HandoffError('expected ThoughtSession')
     return DeliberationStatus(
@@ -182,6 +179,19 @@ def start_session(owner: str, session_id: str, matter_id: str,
     )
 
 
+def extend_budget(session: ThoughtSession, additional_steps: int) -> ThoughtSession:
+    """Allocate additional logical quanta to an incomplete or paused session."""
+    if type(session) is not ThoughtSession or type(additional_steps) is not int or additional_steps < 1:
+        raise HandoffError('invalid budget extension')
+    if session.status not in ('in_progress', 'paused_budget_exhausted'):
+        raise HandoffError('cannot extend budget of completed or yielded session')
+    return replace(
+        session,
+        budget_steps=session.budget_steps + additional_steps,
+        status='in_progress',
+    )
+
+
 def record_mid_thought_updates(
     session: ThoughtSession,
     obs: Observation,
@@ -191,8 +201,8 @@ def record_mid_thought_updates(
 ) -> ThoughtSession:
     """Attach new world arrivals, physiological changes, visible changes, or receipt facts.
 
-    Strictly non-normative: never cancels the thought, never revokes motor permits,
-    and never decides for the entity. Enforces monotonic non-decreasing ticks.
+    Applies to both 'in_progress' and 'paused_budget_exhausted' incomplete sessions without
+    ever auto-completing, auto-canceling, or deciding for the entity.
     """
     if type(session) is not ThoughtSession or type(obs) is not Observation:
         raise HandoffError('invalid update inputs')
@@ -207,7 +217,7 @@ def record_mid_thought_updates(
             raise HandoffError('invalid or foreign personal receipt')
         if receipt.tick < session.started_tick or receipt.tick > obs.tick:
             raise HandoffError('receipt tick outside session window')
-    if session.status != 'in_progress':
+    if session.status not in ('in_progress', 'paused_budget_exhausted'):
         return session
 
     seen_refs = {(u.tick, u.kind, u.ref_id, u.summary) for u in session.incoming_updates}
@@ -252,8 +262,8 @@ def advance_quantum(session: ThoughtSession, tick: int,
                     step_output: QuantumResult | HostFault) -> ThoughtSession | HostFault:
     """Advance an in-progress ThoughtSession by exactly one deterministic logical quantum.
 
-    HostFault is returned unmodified so the outer boundary halts without corrupting state.
-    Enforces monotonic non-decreasing ticks (`tick >= session.last_tick`).
+    CRITICAL: Exhausting `budget_steps` without `step_output.completed=True` records
+    `'paused_budget_exhausted'` (incomplete!), NEVER `'completed'`.
     """
     if type(session) is not ThoughtSession or not natural(tick) or tick < session.last_tick:
         raise HandoffError('invalid or backward quantum advance inputs')
@@ -270,8 +280,10 @@ def advance_quantum(session: ThoughtSession, tick: int,
         raise HandoffError('exceeded logical budget steps')
     if step_output.yielded:
         next_status = 'yielded'
-    elif step_output.completed or next_step == session.budget_steps:
+    elif step_output.completed:
         next_status = 'completed'
+    elif next_step == session.budget_steps:
+        next_status = 'paused_budget_exhausted'
     else:
         next_status = 'in_progress'
     return replace(

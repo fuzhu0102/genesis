@@ -1,13 +1,22 @@
-"""Four-channel orthogonal handoff, W->M non-leaking receipt projection, and Type-I verifier.
+"""Five-layer orthogonal handoff boundary, non-leaking W->M receipt projection, and Type-I verifier.
 
-Directly addresses:
-- docs/architecture.md (#54) & Issue #50: orthogonal per-matter decisions vs per-permit motor
-  execution (resolving all 4 cells of {refuse wood, defer wood} x {prior step blocked, idle}).
-- PR #47 open question: monotonic per-matter revision chain catches stale/conflicting same-tick
-  revisions.
-- docs/README.md W -> M handoff gap: pure non-leaking project_receipt(before_world, settlement,
-  owner) hides contention winners, peer refusal motives, and distant unseen builders while
-  preserving objective physical transitions and postmarked msg_id arrivals for silent entities.
+Redesigned from first principles after PR #58 architectural review:
+1. Separates five distinct layers that must NEVER be conflated:
+   - MatterSubject (what is being considered — completely independent of current visibility/bag)
+   - MatterStance (versioned personal stance — NEVER gated by current executable legal_acts;
+     an entity can refuse, defer, reconsider, or adopt intent even when the peer left vision
+     or the entity currently lacks inventory)
+   - Act & ExecutionPermit (specific action with resource & quantity on social transfers so
+     refusing wood to P1 and agreeing to give fruit to P1 NEVER collide; ongoing_program and
+     habit_prepared require auditable prior provenance records, never self-assertion)
+   - BodyGate & MotorTrace (missing body verification MUST be 'unknown_unchecked' with
+     dispatched_act=None — NEVER defaulted to 'passed')
+   - PersonalReceipt (non-leaking W -> B/S -> M projection hiding contention winners and peer
+     private motives while delivering objective deltas & arrivals to silent/distant entities)
+2. Binds stances and fresh permits to the exact `view_hash` of the observation that produced
+   them, preventing cross-scene substitution (e.g. submitting a decision from a scene WITH an
+   incoming message onto a scene WITHOUT that message).
+3. Enforces bilateral independent fresh permits on exact `(peer, resource, qty)` for transfers.
 
 Zero cognitive controller, zero closed-loop runner, zero retired Frame 01 imports.
 """
@@ -32,18 +41,39 @@ def _register_minted(obj: object, registry: set[int]) -> None:
     registry.add(oid)
     weakref.finalize(obj, registry.discard, oid)
 
-MATTER_STANCES = frozenset({'adopt', 'defer', 'refuse', 'reopen', 'withdraw', 'keep_open'})
+
+MATTER_SUBJECT_KINDS = frozenset({'transfer', 'action', 'question', 'commitment'})
+MATTER_STANCES = frozenset({'adopt_intent', 'refuse', 'defer', 'reopen', 'withdraw', 'undecided'})
 PERMIT_ORIGINS = frozenset({'fresh_adopt', 'ongoing_program', 'habit_prepared', 'none'})
-BODY_GATES = frozenset({'passed', 'fatigue_blocked', 'obstacle_blocked',
-                        'no_permit', 'revoked', 'conditioned_pause'})
-DELIB_STATUSES = frozenset({'idle', 'in_progress', 'completed', 'yielded'})
-FAULT_KINDS = frozenset({'timeout', 'substrate_error', 'malformed_output',
-                         'missing_substrate', 'storage_error'})
+BODY_GATES = frozenset({
+    'passed',
+    'fatigue_blocked',
+    'obstacle_blocked',
+    'no_permit',
+    'revoked',
+    'conditioned_pause',
+    'unknown_unchecked',
+})
+DELIB_STATUSES = frozenset({
+    'idle',
+    'in_progress',
+    'paused_budget_exhausted',
+    'completed',
+    'yielded',
+})
+FAULT_KINDS = frozenset({
+    'timeout',
+    'substrate_error',
+    'malformed_output',
+    'missing_substrate',
+    'storage_error',
+})
 SPATIAL_VERBS = frozenset({'move', 'pick', 'drink', 'cut', 'build'})
 SOCIAL_VERBS = frozenset({'offer', 'give', 'take'})
 ALL_VERBS = SPATIAL_VERBS | SOCIAL_VERBS | frozenset({'wait', 'rest', 'eat'})
+TRANSFERABLE_RESOURCES = ('fruit', 'wood')
 VERB_OUTCOMES: dict[str | None, frozenset[str]] = {
-    None: frozenset({'still'}),
+    None: frozenset({'still', 'unverified_gate'}),
     'wait': frozenset({'waited'}),
     'rest': frozenset({'rested'}),
     'eat': frozenset({'ate', 'blocked'}),
@@ -62,7 +92,7 @@ GENESIS_HASH = '0' * 64
 
 
 class HandoffError(ValueError):
-    """Raised on orthogonal handoff, non-interference, revision, or authority violations."""
+    """Raised on orthogonal handoff, non-interference, revision, provenance, or authority violations."""
 
 
 class BoundaryHalt(RuntimeError):
@@ -104,7 +134,7 @@ def _dist(a: Point, b: Point) -> int:
     return abs(a[0] - b[0]) + abs(a[1] - b[1])
 
 
-def _is_social_or_peer_act(act: 'Act') -> bool:
+def is_social_or_peer_act(act: 'Act') -> bool:
     return act.verb in SOCIAL_VERBS or act.peer != ''
 
 
@@ -177,15 +207,178 @@ class Body:
 
 @dataclass(frozen=True)
 class Act:
+    """Specific physical or social executable action.
+
+    Social verbs ('offer', 'give', 'take') MUST specify peer, resource, and qty >= 1 so
+    distinct proposals (e.g. lending wood vs sharing fruit to the same peer) never collide.
+    """
     verb: str
     target: Point | None = None
     peer: str = ''
+    resource: str = ''
+    qty: int = 0
 
     def __post_init__(self):
         if (not label(self.verb) or type(self.peer) is not str
                 or (self.peer != '' and not label(self.peer))
+                or type(self.resource) is not str
+                or (self.resource != '' and not label(self.resource))
+                or not natural(self.qty)
                 or (self.target is not None and not point(self.target))):
             raise HandoffError('invalid act')
+        if self.verb in SOCIAL_VERBS:
+            if not label(self.peer) or not label(self.resource) or self.qty < 1:
+                raise HandoffError('social act requires peer, resource, and positive qty')
+        else:
+            if self.resource != '' or self.qty != 0:
+                raise HandoffError('non-social act cannot carry transfer resource or qty')
+
+
+@dataclass(frozen=True)
+class MatterSubject:
+    """Layer 1: What is being considered — completely independent of current body capabilities."""
+    kind: str
+    summary: str
+    verb: str = ''
+    peer: str = ''
+    resource: str = ''
+    qty: int = 0
+    target: Point | None = None
+
+    def __post_init__(self):
+        if (self.kind not in MATTER_SUBJECT_KINDS or not label(self.summary)
+                or type(self.verb) is not str or (self.verb != '' and not label(self.verb))
+                or type(self.peer) is not str or (self.peer != '' and not label(self.peer))
+                or type(self.resource) is not str or (self.resource != '' and not label(self.resource))
+                or not natural(self.qty)
+                or (self.target is not None and not point(self.target))):
+            raise HandoffError('invalid matter subject')
+        if self.kind == 'transfer':
+            if not label(self.peer) or not label(self.resource) or self.qty < 1:
+                raise HandoffError('transfer matter subject requires peer, resource, and positive qty')
+
+
+def subject_key(subject: MatterSubject) -> tuple:
+    """Canonical structured identity of a MatterSubject (ignoring prose summary when structured)."""
+    if subject.kind == 'transfer':
+        return ('transfer', subject.verb, subject.peer, subject.resource, subject.qty)
+    if subject.kind == 'action' and (
+        subject.verb or subject.target is not None or subject.peer or subject.resource or subject.qty
+    ):
+        return ('action', subject.verb, subject.target, subject.peer, subject.resource, subject.qty)
+    return (subject.kind, subject.summary)
+
+
+def subject_authorizes_social_act(subject: MatterSubject | None, act: Act) -> bool:
+    """Strict non-wildcard authorization check for social/peer fresh_adopt actions."""
+    if subject is None or not is_social_or_peer_act(act):
+        return False
+    if subject.kind not in ('transfer', 'action'):
+        return False
+    if act.verb in SOCIAL_VERBS:
+        return (
+            subject.verb == act.verb
+            and subject.peer == act.peer
+            and subject.resource == act.resource
+            and subject.qty == act.qty
+        )
+    return subject.verb == act.verb and subject.peer == act.peer
+
+
+def subject_matches_act(subject: MatterSubject | None, act: Act) -> bool:
+    """Pure semantic match between a considered MatterSubject and a specific executable Act."""
+    if subject is None:
+        return False
+    if subject.kind == 'transfer':
+        if act.verb not in SOCIAL_VERBS:
+            return False
+        if subject.verb and subject.verb != act.verb:
+            return False
+        return (subject.peer == act.peer
+                and subject.resource == act.resource
+                and subject.qty == act.qty)
+    if subject.kind == 'action':
+        if is_social_or_peer_act(act):
+            if subject.verb and subject.verb != act.verb:
+                return False
+            if act.verb in SOCIAL_VERBS:
+                return (
+                    bool(subject.peer) and subject.peer == act.peer
+                    and bool(subject.resource) and subject.resource == act.resource
+                    and subject.qty == act.qty
+                )
+            return bool(subject.peer) and subject.peer == act.peer and (not subject.verb or subject.verb == act.verb)
+        if subject.verb and subject.verb != act.verb:
+            return False
+        if subject.target is not None and subject.target != act.target:
+            return False
+        if subject.peer and subject.peer != act.peer:
+            return False
+        if subject.resource and subject.resource != act.resource:
+            return False
+        if subject.qty and subject.qty != act.qty:
+            return False
+        return bool(subject.verb or subject.target is not None or subject.peer)
+    return False
+
+
+@dataclass(frozen=True)
+class MatterStance:
+    """Layer 2: Per-matter versioned personal stance — NEVER restricted by current legal_acts.
+
+    An individual can form or revise a stance ('refuse', 'defer', 'undecided', 'adopt_intent',
+    'reopen', 'withdraw') even when the peer has left vision or the bag lacks inventory.
+    `source_view_hash` binds the stance to the exact observation digest that produced it.
+    """
+    matter_id: str
+    revision: int
+    prev_revision: int
+    stance: str
+    subject: MatterSubject | None = None
+    basis_refs: tuple[str, ...] = ()
+    source_view_hash: str = ''
+
+    def __post_init__(self):
+        if (not label(self.matter_id) or not natural(self.revision) or not natural(self.prev_revision)
+                or self.revision != self.prev_revision + 1
+                or self.stance not in MATTER_STANCES
+                or (self.subject is not None and type(self.subject) is not MatterSubject)
+                or not labels(self.basis_refs)
+                or (self.source_view_hash != '' and not is_sha256_hex(self.source_view_hash))):
+            raise HandoffError('invalid matter stance')
+        if self.stance == 'refuse' and self.subject is None:
+            raise HandoffError('refuse stance must name MatterSubject')
+
+
+@dataclass(frozen=True)
+class PriorPermitRecord:
+    """Auditable prior non-social permit authorizing ongoing_program continuation."""
+    permit_id: str
+    owner: str
+    act: Act
+    issued_tick: int
+    scope: str = 'non_social'
+
+    def __post_init__(self):
+        if (not label(self.permit_id) or not label(self.owner)
+                or type(self.act) is not Act or is_social_or_peer_act(self.act)
+                or not natural(self.issued_tick) or self.scope != 'non_social'):
+            raise HandoffError('invalid prior permit record')
+
+
+@dataclass(frozen=True)
+class HabitBasisRecord:
+    """Auditable non-social habit provenance record (read-only cue; never a standalone permit)."""
+    habit_ref: str
+    owner: str
+    act: Act
+    context_key: str
+
+    def __post_init__(self):
+        if (not label(self.habit_ref) or not label(self.owner)
+                or type(self.act) is not Act or is_social_or_peer_act(self.act)
+                or not label(self.context_key)):
+            raise HandoffError('invalid habit basis record')
 
 
 @dataclass(frozen=True)
@@ -237,7 +430,11 @@ def view_digest(obs: Observation) -> str:
 
 
 def legal_actions(obs: Observation) -> frozenset[Act | None]:
-    """Complete physically admissible options from local Observation alone (never pruned)."""
+    """Complete physically admissible options from local Observation alone (never pruned).
+
+    Enumerates specific `(resource, qty=1)` social transfers for every item in own bag
+    (`give`/`offer`) and standard resource families (`take`, without leaking peer's hidden bag).
+    """
     if type(obs) is not Observation:
         raise HandoffError('expected Observation')
     b = obs.body
@@ -247,11 +444,13 @@ def legal_actions(obs: Observation) -> frozenset[Act | None]:
     if 'fruit' in b.bag:
         opts.add(Act('eat'))
     peers = sorted({key for _, _, key in obs.cells if key and key != b.owner})
+    own_items = sorted(set(b.bag))
     for peer in peers:
-        opts.add(Act('take', peer=peer))
-        if 'fruit' in b.bag:
-            opts.add(Act('offer', peer=peer))
-            opts.add(Act('give', peer=peer))
+        for res in TRANSFERABLE_RESOURCES:
+            opts.add(Act('take', peer=peer, resource=res, qty=1))
+        for item in own_items:
+            opts.add(Act('offer', peer=peer, resource=item, qty=1))
+            opts.add(Act('give', peer=peer, resource=item, qty=1))
     for at, tile, occupant in obs.cells:
         d = _dist(at, b.at)
         if d > 1:
@@ -270,29 +469,8 @@ def legal_actions(obs: Observation) -> frozenset[Act | None]:
 
 
 @dataclass(frozen=True)
-class MatterDecision:
-    """Channel 1: Per-matter versioned decision, orthogonal to ongoing motor execution."""
-    matter_id: str
-    revision: int
-    prev_revision: int
-    stance: str
-    subject_act: Act | None = None
-    basis_refs: tuple[str, ...] = ()
-
-    def __post_init__(self):
-        if (not label(self.matter_id) or not natural(self.revision) or not natural(self.prev_revision)
-                or self.revision != self.prev_revision + 1
-                or self.stance not in MATTER_STANCES
-                or (self.subject_act is not None and type(self.subject_act) is not Act)
-                or not labels(self.basis_refs)):
-            raise HandoffError('invalid matter decision')
-        if self.stance == 'refuse' and self.subject_act is None:
-            raise HandoffError('refuse must name subject_act')
-
-
-@dataclass(frozen=True)
 class DeliberationStatus:
-    """Channel 2: Explicit cross-tick thinking progress, separate from physical stillness."""
+    """Explicit cross-tick thinking progress, distinguishing budget exhaustion from completion."""
     status: str
     session_id: str = ''
     logical_step: int = 0
@@ -312,31 +490,45 @@ class DeliberationStatus:
 
 @dataclass(frozen=True)
 class MotorTrace:
-    """Channel 3: Execution authority & body protection, orthogonal to MatterDecision."""
+    """Layer 3 & 4: Execution permit provenance + explicit body-gate verification.
+
+    - `body_gate='unknown_unchecked'` forbids dispatch (`dispatched_act` MUST be None).
+    - `origin='habit_prepared'` requires explicit `habit_ref` (auditable provenance).
+    - Social or peer-directed actions strictly require `origin='fresh_adopt'`.
+    """
     origin: str
     permit_id: str
     revoked_this_tick: bool
     intended_act: Act | None
     body_gate: str
     dispatched_act: Act | None
+    habit_ref: str = ''
+    source_view_hash: str = ''
 
     def __post_init__(self):
         if (self.origin not in PERMIT_ORIGINS or type(self.permit_id) is not str
                 or type(self.revoked_this_tick) is not bool
                 or (self.intended_act is not None and type(self.intended_act) is not Act)
                 or self.body_gate not in BODY_GATES
-                or (self.dispatched_act is not None and type(self.dispatched_act) is not Act)):
+                or (self.dispatched_act is not None and type(self.dispatched_act) is not Act)
+                or type(self.habit_ref) is not str
+                or (self.habit_ref != '' and not label(self.habit_ref))
+                or (self.source_view_hash != '' and not is_sha256_hex(self.source_view_hash))):
             raise HandoffError('invalid motor trace')
         if self.origin == 'none':
             if (self.revoked_this_tick or self.permit_id or self.intended_act is not None
-                    or self.dispatched_act is not None or self.body_gate != 'no_permit'):
+                    or self.dispatched_act is not None or self.habit_ref != ''
+                    or self.body_gate != 'no_permit'):
                 raise HandoffError('origin=none requires unrevoked empty permit and no_permit gate')
             return
         if not label(self.permit_id) or self.intended_act is None:
             raise HandoffError('active motor origin requires permit_id and intended_act')
-        # Social and peer-directed actions can NEVER originate from ongoing_program or habit_prepared (D11/D12).
-        if _is_social_or_peer_act(self.intended_act) and self.origin != 'fresh_adopt':
+        if is_social_or_peer_act(self.intended_act) and self.origin != 'fresh_adopt':
             raise HandoffError('social or peer-directed action requires fresh_adopt origin')
+        if self.origin == 'habit_prepared' and not label(self.habit_ref):
+            raise HandoffError('habit_prepared origin requires auditable habit_ref')
+        if self.origin != 'habit_prepared' and self.habit_ref != '':
+            raise HandoffError('habit_ref only valid for habit_prepared origin')
         if self.revoked_this_tick:
             if self.body_gate != 'revoked' or self.dispatched_act is not None:
                 raise HandoffError('revoked permit cannot dispatch')
@@ -348,7 +540,7 @@ class MotorTrace:
                 raise HandoffError('passed body gate must dispatch intended_act')
         else:
             if self.dispatched_act is not None:
-                raise HandoffError('blocked body gate cannot dispatch an alternative act')
+                raise HandoffError('unpassed or unchecked body gate cannot dispatch an act')
 
 
 @dataclass(frozen=True)
@@ -369,7 +561,6 @@ class OptionEnvelope:
 
 
 def is_minted_envelope(env: OptionEnvelope) -> bool:
-    """Return True iff env was legitimately minted by mint_cap."""
     return type(env) is OptionEnvelope and id(env) in _MINTED_ENVELOPE_IDS
 
 
@@ -401,11 +592,11 @@ def next_state_hash(prev_hash: str, view_hash: str, private_blob: bytes) -> str:
 
 @dataclass(frozen=True)
 class OrthogonalCommit:
-    """Complete orthogonal per-tick entity submission across all 3 cognitive/motor channels."""
+    """Per-tick entity submission separating stances (unconstrained by body) from motor permits."""
     owner: str
     tick: int
     envelope: OptionEnvelope
-    matter_decisions: tuple[MatterDecision, ...]
+    matter_stances: tuple[MatterStance, ...]
     deliberation: DeliberationStatus
     motor: MotorTrace
     prev_state_hash: str
@@ -416,8 +607,8 @@ class OrthogonalCommit:
         if (_MINT_CTX.get() is not _SEAL or not label(self.owner) or not natural(self.tick)
                 or not is_minted_envelope(self.envelope)
                 or (self.envelope.owner, self.envelope.tick) != (self.owner, self.tick)
-                or type(self.matter_decisions) is not tuple
-                or any(type(m) is not MatterDecision for m in self.matter_decisions)
+                or type(self.matter_stances) is not tuple
+                or any(type(m) is not MatterStance for m in self.matter_stances)
                 or type(self.deliberation) is not DeliberationStatus
                 or self.deliberation.premise_tick > self.tick
                 or type(self.motor) is not MotorTrace
@@ -426,53 +617,77 @@ class OrthogonalCommit:
                                                       self.envelope.view_hash,
                                                       self.private_blob)):
             raise HandoffError('forged or inconsistent orthogonal commit')
-        # Catch duplicate / conflicting revisions & cross-matter contradictions in same tick (#47).
+
         seen_matters: set[str] = set()
-        adopted_acts: set[Act] = set()
-        refused_acts: set[Act] = set()
-        deferred_or_withdrawn_acts: set[Act] = set()
-        for m in self.matter_decisions:
+        adopted_subjects: list[MatterSubject] = []
+        refused_subjects: list[MatterSubject] = []
+        deferred_or_withdrawn_subjects: list[MatterSubject] = []
+        for m in self.matter_stances:
             if m.matter_id in seen_matters:
                 raise HandoffError(f'conflicting same-tick revisions for matter {m.matter_id}')
             seen_matters.add(m.matter_id)
-            if m.subject_act is not None:
-                if m.stance in ('adopt', 'refuse') and m.subject_act not in self.envelope.legal_acts:
-                    raise HandoffError('matter decision subject outside legal_acts')
-                if m.stance == 'adopt':
-                    adopted_acts.add(m.subject_act)
+            if m.source_view_hash != self.envelope.view_hash:
+                raise HandoffError('matter stance view_hash does not match committed observation')
+            if m.subject is not None:
+                if m.stance == 'adopt_intent':
+                    adopted_subjects.append(m.subject)
                 elif m.stance == 'refuse':
-                    refused_acts.add(m.subject_act)
-                elif m.stance in ('defer', 'withdraw'):
-                    deferred_or_withdrawn_acts.add(m.subject_act)
-        if adopted_acts & refused_acts:
-            raise HandoffError('cross-matter adopt and refuse contradiction on same act')
+                    refused_subjects.append(m.subject)
+                elif m.stance in ('defer', 'withdraw', 'undecided'):
+                    deferred_or_withdrawn_subjects.append(m.subject)
+        refused_keys = {subject_key(s) for s in refused_subjects}
+        for s_ad in adopted_subjects:
+            if subject_key(s_ad) in refused_keys:
+                raise HandoffError('cross-matter adopt_intent and refuse contradiction on identical subject')
 
+        if self.motor.source_view_hash != '' and self.motor.source_view_hash != self.envelope.view_hash:
+            raise HandoffError('motor trace view_hash disagrees with observation')
+        if self.motor.revoked_this_tick and self.motor.source_view_hash != self.envelope.view_hash:
+            raise HandoffError('revoked motor trace requires matching source_view_hash')
         if self.motor.dispatched_act is not None and self.motor.dispatched_act not in self.envelope.legal_acts:
             raise HandoffError('dispatched act outside legal_acts')
         if self.motor.origin == 'fresh_adopt':
             act = self.motor.intended_act
+            if self.motor.source_view_hash != self.envelope.view_hash:
+                raise HandoffError('fresh_adopt motor trace view_hash disagrees with observation')
             if act not in self.envelope.legal_acts:
                 raise HandoffError('fresh_adopt intended act outside legal_acts')
-            if act in refused_acts or act in deferred_or_withdrawn_acts:
-                raise HandoffError('fresh_adopt contradicts same-tick refuse/defer/withdraw decision')
-            if _is_social_or_peer_act(act) and act not in adopted_acts:
-                raise HandoffError('social or peer fresh_adopt requires matching adopt MatterDecision')
-        elif self.motor.origin in ('ongoing_program', 'habit_prepared') and not self.motor.revoked_this_tick:
-            if self.motor.intended_act in refused_acts:
+            if any(subject_matches_act(s, act) for s in refused_subjects + deferred_or_withdrawn_subjects):
+                raise HandoffError('fresh_adopt contradicts same-tick refuse/defer/withdraw/undecided on same subject')
+            if is_social_or_peer_act(act):
+                if not any(subject_authorizes_social_act(s, act) for s in adopted_subjects):
+                    raise HandoffError('social or peer fresh_adopt requires exact adopt_intent MatterStance')
+        elif self.motor.origin == 'habit_prepared':
+            if self.motor.source_view_hash != self.envelope.view_hash:
+                raise HandoffError('habit_prepared motor trace requires matching source_view_hash')
+            if not self.motor.revoked_this_tick:
+                if any(subject_matches_act(s, self.motor.intended_act) for s in refused_subjects):
+                    raise HandoffError('cannot refuse active ongoing/habit act without revoking permit')
+        elif self.motor.origin == 'ongoing_program' and not self.motor.revoked_this_tick:
+            if any(subject_matches_act(s, self.motor.intended_act) for s in refused_subjects):
                 raise HandoffError('cannot refuse active ongoing/habit act without revoking permit')
         _register_minted(self, _MINTED_COMMIT_IDS)
 
 
 class DecisionCap:
-    """Linear single-use capability bound to unpruned OptionEnvelope and matter revisions."""
-    def __init__(self, envelope: OptionEnvelope, prev_state_hash: str,
-                 known_revisions: dict[str, int], _seal: object = None):
+    """Linear single-use capability binding unpruned OptionEnvelope, revisions, and prior provenance."""
+    def __init__(
+        self,
+        envelope: OptionEnvelope,
+        prev_state_hash: str,
+        known_revisions: dict[str, int],
+        active_permits: dict[str, PriorPermitRecord] | None = None,
+        habit_refs: dict[str, HabitBasisRecord] | None = None,
+        _seal: object = None,
+    ):
         if (_seal is not _SEAL or not is_minted_envelope(envelope)
                 or not is_sha256_hex(prev_state_hash) or type(known_revisions) is not dict):
             raise HandoffError('DecisionCap can only be minted by kernel')
         self._envelope = envelope
         self._prev_state_hash = prev_state_hash
         self._revs = dict(known_revisions)
+        self._active_permits = dict(active_permits or {})
+        self._habit_refs = dict(habit_refs or {})
         self._spent = False
 
     @property
@@ -483,29 +698,43 @@ class DecisionCap:
     def spent(self) -> bool:
         return self._spent
 
-    def commit(self, *,
-               matter_decisions: tuple[MatterDecision, ...] = (),
-               deliberation: DeliberationStatus = DeliberationStatus('idle'),
-               motor: MotorTrace = MotorTrace('none', '', False, None, 'no_permit', None),
-               private_blob: bytes = b'') -> OrthogonalCommit:
+    def commit(
+        self,
+        *,
+        matter_stances: tuple[MatterStance, ...] = (),
+        deliberation: DeliberationStatus = DeliberationStatus('idle'),
+        motor: MotorTrace = MotorTrace('none', '', False, None, 'no_permit', None),
+        private_blob: bytes = b'',
+    ) -> OrthogonalCommit:
         if self._spent:
             raise HandoffError('DecisionCap already spent')
-        if type(matter_decisions) is not tuple:
-            raise HandoffError('matter_decisions must be tuple')
-        if any(isinstance(x, HostFault) for x in (*matter_decisions, deliberation, motor)):
+        if type(matter_stances) is not tuple:
+            raise HandoffError('matter_stances must be tuple')
+        if any(isinstance(x, HostFault) for x in (*matter_stances, deliberation, motor)):
             raise HandoffError('HostFault cannot be coerced into OrthogonalCommit')
-        for m in matter_decisions:
-            if type(m) is not MatterDecision:
-                raise HandoffError('expected MatterDecision')
+        for m in matter_stances:
+            if type(m) is not MatterStance:
+                raise HandoffError('expected MatterStance')
             expected_prev = self._revs.get(m.matter_id, 0)
             if m.prev_revision != expected_prev:
                 raise HandoffError(f'stale or out-of-order matter revision for {m.matter_id}')
+        if type(motor) is not MotorTrace:
+            raise HandoffError('expected MotorTrace')
+        if motor.origin == 'ongoing_program':
+            prior = self._active_permits.get(motor.permit_id)
+            if prior is None or prior.act != motor.intended_act:
+                raise HandoffError('ongoing_program lacks matching auditable PriorPermitRecord')
+        elif motor.origin == 'habit_prepared':
+            hrec = self._habit_refs.get(motor.habit_ref)
+            if hrec is None or hrec.act != motor.intended_act:
+                raise HandoffError('habit_prepared lacks matching auditable HabitBasisRecord')
+
         env = self._envelope
         s_hash = next_state_hash(self._prev_state_hash, env.view_hash, private_blob)
         tok = _MINT_CTX.set(_SEAL)
         try:
             out = OrthogonalCommit(
-                env.owner, env.tick, env, matter_decisions, deliberation, motor,
+                env.owner, env.tick, env, matter_stances, deliberation, motor,
                 self._prev_state_hash, s_hash, private_blob,
             )
         finally:
@@ -524,6 +753,8 @@ class WorldSnapshot:
     state_hashes: tuple[tuple[str, str], ...] = ()
     private_blobs: tuple[tuple[str, bytes], ...] = ()
     matter_revisions: tuple[tuple[str, tuple[tuple[str, int], ...]], ...] = ()
+    active_permits: tuple[PriorPermitRecord, ...] = ()
+    habit_refs: tuple[HabitBasisRecord, ...] = ()
 
     def __post_init__(self):
         if (not natural(self.tick) or not self.rows or not labels(self.rows)
@@ -532,7 +763,11 @@ class WorldSnapshot:
                 or type(self.bodies) is not tuple or any(type(b) is not Body for b in self.bodies)
                 or type(self.inbox) is not tuple or any(type(d) is not Delivery for d in self.inbox)
                 or not labels(self.delivered_ids)
-                or len(set(self.delivered_ids)) != len(self.delivered_ids)):
+                or len(set(self.delivered_ids)) != len(self.delivered_ids)
+                or type(self.active_permits) is not tuple
+                or any(type(p) is not PriorPermitRecord for p in self.active_permits)
+                or type(self.habit_refs) is not tuple
+                or any(type(h) is not HabitBasisRecord for h in self.habit_refs)):
             raise HandoffError('invalid world snapshot')
         width, height = len(self.rows[0]), len(self.rows)
         owners = [b.owner for b in self.bodies]
@@ -552,6 +787,19 @@ class WorldSnapshot:
                     or d.speaker not in owners_set or d.recipient not in owners_set):
                 raise HandoffError('invalid, replayed, or foreign inbox delivery')
             seen_inbox_ids.add(d.msg_id)
+        seen_permits: set[tuple[str, str]] = set()
+        for p in self.active_permits:
+            key = (p.owner, p.permit_id)
+            if p.owner not in owners_set or p.issued_tick > self.tick or key in seen_permits:
+                raise HandoffError('invalid, future, or duplicate active_permit')
+            seen_permits.add(key)
+        seen_habits: set[tuple[str, str]] = set()
+        for h in self.habit_refs:
+            key = (h.owner, h.habit_ref)
+            if h.owner not in owners_set or key in seen_habits:
+                raise HandoffError('invalid or duplicate habit_ref')
+            seen_habits.add(key)
+
         expected = tuple(sorted(owners))
         if not self.state_hashes:
             object.__setattr__(self, 'state_hashes', tuple((k, GENESIS_HASH) for k in expected))
@@ -598,6 +846,12 @@ class WorldSnapshot:
     def rev_map(self) -> dict[str, dict[str, int]]:
         return {k: dict(v) for k, v in self.matter_revisions}
 
+    def permits_for(self, owner: str) -> dict[str, PriorPermitRecord]:
+        return {p.permit_id: p for p in self.active_permits if p.owner == owner}
+
+    def habits_for(self, owner: str) -> dict[str, HabitBasisRecord]:
+        return {h.habit_ref: h for h in self.habit_refs if h.owner == owner}
+
 
 def project_obs(world: WorldSnapshot, owner: str) -> Observation:
     if type(world) is not WorldSnapshot:
@@ -628,7 +882,14 @@ def mint_cap(world: WorldSnapshot, owner: str) -> DecisionCap:
         env = OptionEnvelope(owner, world.tick, view_digest(obs), legal_actions(obs))
     finally:
         _MINT_CTX.reset(tok)
-    return DecisionCap(env, world.hash_map()[owner], world.rev_map()[owner], _seal=_SEAL)
+    return DecisionCap(
+        env,
+        world.hash_map()[owner],
+        world.rev_map()[owner],
+        active_permits=world.permits_for(owner),
+        habit_refs=world.habits_for(owner),
+        _seal=_SEAL,
+    )
 
 
 def _valid_verb_outcome(dispatched: Act | None, outcome: str) -> bool:
@@ -644,8 +905,8 @@ class WorldOutcomeEntry:
     dispatched: Act | None
     outcome: str
     after: Body
-    contention_winner: str = ''    # world-side audit witness only; NEVER leaked to PersonalReceipt!
-    peer_private_reason: str = ''  # world-side audit witness only; NEVER leaked to PersonalReceipt!
+    contention_winner: str = ''
+    peer_private_reason: str = ''
 
     def __post_init__(self):
         if (not label(self.owner)
@@ -689,7 +950,7 @@ class WorldSettlement:
 
 @dataclass(frozen=True)
 class PersonalReceipt:
-    """Channel 4: Strictly local W -> B/S -> M projection (zero private/global leakage)."""
+    """Layer 5: Strictly local W -> B/S -> M projection (zero private/global leakage)."""
     tick: int
     owner: str
     dispatched: Act | None
@@ -706,6 +967,8 @@ class PersonalReceipt:
                 or (self.dispatched is not None and type(self.dispatched) is not Act)
                 or self.body_gate not in BODY_GATES
                 or type(self.outcome) is not str or not _valid_verb_outcome(self.dispatched, self.outcome)
+                or (self.body_gate == 'unknown_unchecked' and (self.dispatched is not None or self.outcome != 'unverified_gate'))
+                or (self.body_gate != 'unknown_unchecked' and self.outcome == 'unverified_gate')
                 or type(self.delta) is not tuple or len(self.delta) != 4
                 or any(type(x) is not int for x in self.delta)
                 or type(self.shift) is not tuple or len(self.shift) != 2
@@ -726,12 +989,7 @@ class PersonalReceipt:
 
 def project_receipt(before: WorldSnapshot, settlement: WorldSettlement,
                     motor: MotorTrace, owner: str) -> PersonalReceipt:
-    """Pure non-leaking W -> B/S -> M handoff.
-
-    Strips world-only fields (contention_winner, peer_private_reason, out-of-view events)
-    and delivers only this entity's own body transition, physical outcome, body_gate, and
-    postmarked 'after' deliveries — even when dispatched is None (silent/unacted entity).
-    """
+    """Pure non-leaking W -> B/S -> M handoff."""
     if (type(before) is not WorldSnapshot or type(settlement) is not WorldSettlement
             or type(motor) is not MotorTrace or settlement.tick != before.tick):
         raise HandoffError('invalid receipt projection inputs')
@@ -759,7 +1017,6 @@ def project_receipt(before: WorldSnapshot, settlement: WorldSettlement,
 
 
 def _check_physio_bounds(pre: Body, post: Body, act: Act | None, outcome: str) -> None:
-    """Bound per-tick physiological deltas so external host cannot arbitrarily kill or heal (D06)."""
     dh = post.hunger - pre.hunger
     dt = post.thirst - pre.thirst
     dr = post.tired - pre.tired
@@ -787,10 +1044,10 @@ def _check_physio_bounds(pre: Body, post: Body, act: Act | None, outcome: str) -
 def verify_orthogonal_frame(before: WorldSnapshot, after: WorldSnapshot,
                             submissions: dict[str, OrthogonalCommit | HostFault],
                             receipts: dict[str, PersonalReceipt]) -> None:
-    """Non-prescriptive Type-I whole-frame verifier across all 4 orthogonal channels.
+    """Non-prescriptive Type-I whole-frame verifier across all 5 orthogonal layers.
 
-    NEVER inspects private_blob contents and NEVER checks whether a MatterDecision stance
-    ('adopt'/'defer'/'refuse'/'reopen'/'withdraw') matches any author heuristic.
+    NEVER inspects private_blob contents and NEVER checks whether a MatterStance matches
+    any author heuristic.
     """
     if (type(before) is not WorldSnapshot or type(after) is not WorldSnapshot
             or type(submissions) is not dict or type(receipts) is not dict):
@@ -810,17 +1067,17 @@ def verify_orthogonal_frame(before: WorldSnapshot, after: WorldSnapshot,
     blob_pre, blob_post = before.blob_map(), after.blob_map()
     rev_pre, rev_post = before.rev_map(), after.rev_map()
 
-    # 1. Inactive entities completely immutable (including exact types).
     for key in inactive:
         if key in submissions or key in receipts:
             raise HandoffError('inactive entity cannot submit or receive receipt')
         if (b_pre[key] != b_post[key] or h_pre[key] != h_post[key]
                 or type(blob_post[key]) is not bytes or blob_pre[key] != blob_post[key]
                 or any(type(v) is not int for v in rev_post[key].values())
-                or rev_pre[key] != rev_post[key]):
+                or rev_pre[key] != rev_post[key]
+                or before.permits_for(key) != after.permits_for(key)
+                or before.habits_for(key) != after.habits_for(key)):
             raise HandoffError('inactive entity mutated')
 
-    # 2. Full living roster & Fault-as-Halt (D12).
     if set(submissions) != active_set:
         raise HandoffError('incomplete or foreign submission roster')
     faults = []
@@ -835,7 +1092,6 @@ def verify_orthogonal_frame(before: WorldSnapshot, after: WorldSnapshot,
     if set(receipts) != active_set:
         raise HandoffError('incomplete or foreign receipt roster')
 
-    # 3. Per-entity non-interference, anti-truncation, monotonic matter revisions & physics.
     claimed: set[Point] = set()
     terrain_mods: dict[Point, str] = {}
     occupied = {b.at for b in before.bodies}
@@ -866,16 +1122,48 @@ def verify_orthogonal_frame(before: WorldSnapshot, after: WorldSnapshot,
         if c.envelope.legal_acts != legal_actions(obs):
             raise HandoffError('option space truncated or tampered')
 
-        # Monotonic per-matter revision update check.
+        # P0-2: Verify motor provenance against `before` snapshot AND `after.active_permits` continuity.
+        pre_permits = before.permits_for(key)
+        post_permits = after.permits_for(key)
+        pre_habits = before.habits_for(key)
+        if c.motor.origin == 'ongoing_program':
+            prior = pre_permits.get(c.motor.permit_id)
+            if prior is None or prior.act != c.motor.intended_act:
+                raise HandoffError('ongoing_program lacks matching before PriorPermitRecord')
+            if c.motor.revoked_this_tick and c.motor.permit_id in post_permits:
+                raise HandoffError('revoked prior permit still active in after.active_permits')
+        elif c.motor.origin == 'habit_prepared':
+            hrec = pre_habits.get(c.motor.habit_ref)
+            if hrec is None or hrec.act != c.motor.intended_act:
+                raise HandoffError('habit_prepared lacks matching before HabitBasisRecord')
+        for pid, p_after in post_permits.items():
+            if pid in pre_permits:
+                if pre_permits[pid] != p_after:
+                    raise HandoffError('existing PriorPermitRecord mutated across frame')
+            else:
+                if not (
+                    p_after.issued_tick == before.tick
+                    and c.motor.origin == 'fresh_adopt'
+                    and not c.motor.revoked_this_tick
+                    and c.motor.intended_act is not None
+                    and not is_social_or_peer_act(c.motor.intended_act)
+                    and p_after.permit_id == c.motor.permit_id
+                    and p_after.act == c.motor.intended_act
+                ):
+                    raise HandoffError('unbacked PriorPermitRecord injected into after.active_permits')
+
+        # P1-2: World frame settlement CANNOT advance time with an unchecked body gate.
+        if c.motor.body_gate == 'unknown_unchecked' or r.body_gate == 'unknown_unchecked':
+            raise HandoffError('cannot settle world frame with unknown_unchecked body gate')
+
         exp_revs = dict(rev_pre[key])
-        for m in c.matter_decisions:
+        for m in c.matter_stances:
             if m.prev_revision != exp_revs.get(m.matter_id, 0):
                 raise HandoffError('stale matter revision')
             exp_revs[m.matter_id] = m.revision
         if rev_post[key] != exp_revs:
             raise HandoffError('post-frame matter revisions mismatch')
 
-        # Motor-to-receipt & body-diff consistency (never inferring motive from stillness!).
         pre_b, post_b = b_pre[key], b_post[key]
         if (r.owner, r.tick) != (key, before.tick) or r.after != post_b:
             raise HandoffError('unbound receipt')
@@ -946,7 +1234,7 @@ def verify_orthogonal_frame(before: WorldSnapshot, after: WorldSnapshot,
             claimed.add(act.target)
             terrain_mods[act.target] = '='
 
-    # 4. Bilateral social transfer conservation & mutual fresh_adopt check.
+    # Bilateral social transfer conservation & mutual fresh_adopt on EXACT (peer, resource, qty).
     for key in active:
         r = receipts[key]
         act = r.dispatched
@@ -961,16 +1249,16 @@ def verify_orthogonal_frame(before: WorldSnapshot, after: WorldSnapshot,
                 or p_sub.motor.dispatched_act is None
                 or p_sub.motor.dispatched_act.verb != recip
                 or p_sub.motor.dispatched_act.peer != key
+                or p_sub.motor.dispatched_act.resource != act.resource
+                or p_sub.motor.dispatched_act.qty != act.qty
                 or p_rec is None or p_rec.outcome != recip_out):
-            raise HandoffError('unilateral or non-fresh social transfer')
+            raise HandoffError('unilateral or mismatched bilateral social transfer')
         own_stock = computed_stocks[key]
         peer_stock = computed_stocks[peer]
-        expected_sign = -1 if act.verb == 'give' else 1
-        if (len(own_stock) != 1 or own_stock[0][1] != expected_sign
-                or peer_stock != ((own_stock[0][0], -expected_sign),)):
+        expected_delta = -act.qty if act.verb == 'give' else act.qty
+        if own_stock != ((act.resource, expected_delta),) or peer_stock != ((act.resource, -expected_delta),):
             raise HandoffError('social transfer inventory conservation violated')
 
-    # 5. Terrain transition audit (only verified pick/cut/build or periodic regrowth).
     for y, (pre_row, post_row) in enumerate(zip(before.rows, after.rows, strict=True)):
         for x, (pre_ch, post_ch) in enumerate(zip(pre_row, post_row, strict=True)):
             pt = (x, y)
@@ -981,7 +1269,6 @@ def verify_orthogonal_frame(before: WorldSnapshot, after: WorldSnapshot,
                 if not (before.tick % 4 == 3 and pre_ch == '+' and post_ch == '*'):
                     raise HandoffError('unauthorized terrain mutation')
 
-    # 6. Delivery log & inbox monotonicity audit (no replay, no silent future drops).
     due_before_ids = {
         d.msg_id for d in before.inbox
         if d.arrived == before.tick and d.phase == 'before' and d.recipient in active_set
