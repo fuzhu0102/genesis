@@ -66,6 +66,28 @@ class ThreadTests(unittest.TestCase):
             with self.subTest(goal=wrong), self.assertRaises(ValueError):
                 inspect(wrong, (base,), (rest, water))
 
+    def test_exploration_with_no_probe_can_still_give_way_to_a_better_option(self):
+        from agenda import Puzzle, Question
+        from continuity import _check_puzzles
+        from experience import Gist
+        b = Body('B', (0, 0), 2, 1)
+        v = View(8, b.at, ((b.at, '.'), ((1, 0), '~'), ((0, 1), '.')), ())
+        case = Puzzle('B', 0, 3, Choice('drink', (1, 0)), '~', (('tired', False), ('hunger', False)))
+        wish = Impulse('B', 8, 'explore', Choice('move', (0, 1)), (), (), '', '',
+                       alternatives=('rest', 'explore'))
+        base = Episode(7, 'move', b.at, '.', 'moved', -2, 'moved', goal='explore', changes=(-1, 0, -1, 0))
+        rest = Gist('rest', '.', '', (1,), effects=(('rest', (0, 0, 1, 0)),))
+        def inspect(goal, events, groups):
+            q = Question(goal, (), '', puzzles=(case,))
+            t = Thought('B', 8, None, (), (), '', topic=goal)
+            _check_puzzles(b, v, (case,), events, q, t, wish, False, (), groups)
+        inspect('explore', (), (rest,))  # No comparison without a baseline.
+        inspect('rest', (base,), (rest,))
+        with self.assertRaises(ValueError):
+            inspect('rest', (), (rest,))
+        with self.assertRaises(ValueError):
+            inspect('explore', (base,), (rest,))
+
     def test_passing_up_an_opportunity_preserves_the_puzzle_not_a_future_grant(self):
         from agenda import Puzzle, Question
         from continuity import Record, Thread, check_record
@@ -155,10 +177,13 @@ class ThreadTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             inspect(ask, wish=replace(urge, goal='water'))
         narrower = replace(case, guesses=(('hunger', True),), latest=3)
-        kept = Question('rest', (), '', puzzles=(narrower,))
-        closed = Question('rest', (), '', released=(case,))
-        inspect(kept, found, ())
-        inspect(closed, replace(found, context=wait.context), ())
+        kept = Question('explore', (), '', puzzles=(narrower,))
+        closed = Question('explore', (), '', released=(case,))
+        # Updating or exhausting the guesses does not itself justify rest.
+        for q, fact in ((kept, found), (closed, replace(found, context=wait.context))):
+            inspect(q, fact, ())
+            with self.assertRaises(ValueError):
+                inspect(replace(q, goal='rest'), fact, ())
         for wrong in (closed, replace(kept, puzzles=()), replace(kept, puzzles=(case,))):
             with self.assertRaises(ValueError):
                 inspect(wrong, found, ())

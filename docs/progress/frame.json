@@ -25,7 +25,7 @@
     {"name":"运动脑", "state":"独立验证", "known":"落实一步动作或停手，检查眼前地形、占用与疲劳，不替本人选目标。", "gap":"动作按整拍中断，保护不保证避险。", "evidence":["experiments/frame01/motor.py","experiments/frame01/test_motor.py"]},
     {"name":"记忆与成长", "state":"独立验证", "known":"后续得失能改变对旧事的评价。近事不再保留细节，未解的问题仍可记住原地。新证据能排除猜想，全部不符就放下这组解释。BGE 实测词表只帮助找线索。", "gap":"对照只能排除与经历冲突的单一条件。即使只剩饥饿这一条，也不能证明因果。", "evidence":["experiments/frame01/association.py","experiments/frame01/test_experience.py","experiments/frame01/agenda.py"]},
     {"name":"认知协同", "state":"静态接线", "known":"想着食物时还在走路，不代表这一步是为了找吃的。已决定的路能继续，习惯可自行起步，主动改向会留下纠正记录。", "gap":"空历史例子是纸面推演。能否逐渐形成稳定习惯、何时会误停，未联试。", "evidence":["experiments/frame01/test_control.py","experiments/frame01/test_agenda.py","experiments/frame01/control.py","experiments/frame01/wiring.py"]},
-    {"name":"主体接续", "state":"静态接线", "known":"转移注意时保存未决思考，回头再查前提。核对每个人的否决来源和受阻依据，未动者也在内。手写记录里，查证不能凭空改称解渴，普通提议要有根据，亲历里的布尔值也不能换成数字。", "gap":"只核对提议的前提，不重算哪一项得分最高。暂停门和整帧用手写输入分别检查，未验证连续轨迹。", "evidence":["experiments/frame01/continuity.py","experiments/frame01/test_thread.py","experiments/frame01/test_boundary.py","experiments/frame01/test_challenge.py"]}
+    {"name":"主体接续", "state":"静态接线", "known":"转移注意时保存未决思考，回头再查前提。核对每个人的否决来源和受阻依据，未动者也在内。手写记录里，查证不能凭空改称解渴，亲历里的布尔值不能换成数字。有旧疑问且能自由选题时，即使没有查证机会，也要核对普通提议和改题的比较依据。", "gap":"只核对提议的前提，不重算哪一项得分最高。暂停门和整帧用手写输入分别检查，未验证连续轨迹。", "evidence":["experiments/frame01/continuity.py","experiments/frame01/test_thread.py","experiments/frame01/test_boundary.py","experiments/frame01/test_challenge.py"]}
   ],
   "thinking": "世界等齐所有人，每人每拍有固定的搜索额度。手写规划对照中，邻居摘果没有改变找水的选择，原来的推理可以接着用。若有新路，重新检查能从哪里走。提出暂停后，只有同一执行者到达共同边界才报告拍号。观察者超时不会推进世界。",
   "conflicts": "研究分歧：继续尝试是能力缺失，还是本人仍想这么做？冲突发生时，先查它收到的反馈、调出的旧事和最后的许可。不能因为它没活下来，就替它指定下一步。",

@@ -87,7 +87,8 @@ class LastGuess(unittest.TestCase):
             inspect(replace(ASK, puzzles=(ONE, other)), puzzles=(ONE, other),
                     view=replace(VIEW, tiles=(*VIEW.tiles, ((3, 0), '~'))))
 
-    def _inspect_drink(self, use=USE, recent=REST, context=(False, False, True, False), wish=IDLE, question=ASK):
+    def _inspect_drink(self, use=USE, recent=REST, context=(False, False, True, False), wish=IDLE,
+                       question=ASK, old_puzzle=ONE):
         from continuity import Record, Thread, check_record
         from effects import Effect
         from experience import Attempt
@@ -102,7 +103,7 @@ class LastGuess(unittest.TestCase):
                                   decision=Decision('adopt', 'rest', (rest,), earlier)),
                           Program(K, 7, 'thought', (rest,), 'rest'),
                           Motion(K, 7, rest, Skill(K, (rest,), rest, 7, 7), 'approved'), 'rested',
-                          Question('rest', (), '', puzzles=(ONE,)), earlier)
+                          Question('rest', (), '', puzzles=(old_puzzle,)), earlier)
         attempts = (Attempt(6, ROUTE[0], (1, 1, 0, 6), ''), Attempt(7, rest, (1, 0, 1, 6), ''))
         prior = Thread(Archive(K, (USE, REST), attempts=attempts), Skill(K, last_tick=7), previous)
         past = (Trace(6, HERE, 'drink', 'drank', expected='drank'), Trace(7, HERE, 'rest', 'rested', expected='rested'))
@@ -147,6 +148,16 @@ class LastGuess(unittest.TestCase):
                     self._inspect_drink(question=water, wish=wish)
         with self.assertRaises(ValueError):
             self._inspect_drink(wish=replace(IDLE, alternatives=('explore', 'water')))
+
+    def test_no_probe_does_not_justify_switching_from_exploration_to_water(self):
+        # Neither a contested prediction nor a single guess. No ordinary
+        # option can account for a change of subject from explore/wait.
+        same = replace(ONE, guesses=(('tired', False), ('hunger', True)))
+        keep = Question('explore', (), '', puzzles=(same,))
+        thought = Thought(K, 8, None, (), (), '', topic='explore')
+        _check_puzzles(BODY, VIEW, (same,), (USE, REST), keep, thought, IDLE, False)
+        with self.assertRaises(ValueError):
+            self._inspect_drink(old_puzzle=same, question=replace(keep, goal='water'))
 
     def test_an_available_rest_cannot_explain_switching_to_water_without_a_comparison(self):
         b = replace(BODY, tired=1)

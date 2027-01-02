@@ -347,8 +347,8 @@ def _check_free_impulse(b, mind, v, urge):
     check((urge.goal, Choice(c.verb, c.target, c.peer)) in ordinary)
 
 
-def _check_probe_priority(b, v, events, gists, standing, urge, review):
-    """A documented improvement can preempt an otherwise available probe."""
+def _check_free_topic(b, v, events, gists, standing, urge, review, can_probe):
+    """A better option outranks a probe; without either, keep the proposal."""
     from invariants import check
     totals = {}
     history = [(e.goal, e.verb, e.peer, e.changes) for e in events]
@@ -370,7 +370,7 @@ def _check_probe_priority(b, v, events, gists, standing, urge, review):
     for key, (value, size) in totals.items():
         if n and value * n > base * size:
             winner, base, n = key, value, size
-    if winner or urge.goal != 'explore':
+    if winner or not can_probe:
         check((review.goal, review.exchange) == (winner or current))
     else:
         check(review.probe is not None)
@@ -446,11 +446,6 @@ def _check_puzzles(b, v, prior, events, review, idea, urge, busy, standing=(), g
     if busy:
         check(q is None)
         return
-    if urge.goal != 'explore':
-        check(q is None)
-        if prior:
-            _check_probe_priority(b, v, events, gists, standing, urge, review)
-        return
     observed = dict(zip(names, (bool(v.near), bool(b.tired), bool(b.hunger), bool(b.thirst))))
     def opportunity(p):
         c = p.action
@@ -468,9 +463,13 @@ def _check_puzzles(b, v, prior, events, review, idea, urge, busy, standing=(), g
         if n == 1 and (receipt := _refuting_receipt(b, v, events, p)):
             return 0, 1, receipt
         return None
-    candidates = {p: item for p in review.puzzles if (item := opportunity(p)) is not None}
-    if candidates:
-        _check_probe_priority(b, v, events, gists, standing, urge, review)
+    candidates = {}
+    if urge.goal == 'explore':
+        candidates = {p: item for p in review.puzzles if (item := opportunity(p)) is not None}
+    # An old puzzle still requires a supported topic, even if all guesses
+    # agree, the site is out of reach, or the last guess was just refuted.
+    if prior or candidates:
+        _check_free_topic(b, v, events, gists, standing, urge, review, bool(candidates))
     if q is None:
         return
     check(q in candidates and not review.exchange)
