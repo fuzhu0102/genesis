@@ -43,6 +43,27 @@ class Puzzle:
                 or any(type(value) is not bool for _, value in self.guesses)):
             raise ValueError('malformed personal question')
 
+    def counterexample(self, history, now):
+        """Name a disconfirming receipt, not the expected or actual outcome."""
+        from invariants import SUCCESS
+        if len(self.guesses) != 1:
+            return ''
+        related = [e for e in history if (e.verb, e.at, e.tile, e.peer) ==
+                   (self.action.verb, self.action.target, self.tile, '')]
+        if not related or any(e.context == tuple(now[k] for k in AXES) for e in related):
+            return ''
+        last = related[-1]
+        # A dedicated check does not by itself justify another check. A gist
+        # does not witness a use at a particular place or time, either.
+        if (last.tick != self.latest or not last.goal or last.goal == 'probe' or not any(last.changes)
+                or len(last.context) != len(AXES) or any(type(x) is not bool for x in last.context)):
+            return ''
+        (axis, sign), = self.guesses
+        success = SUCCESS[self.action.verb]
+        if last.outcome != (success if last.context[AXES.index(axis)] == sign else 'blocked'):
+            return ''
+        return 'blocked' if now[axis] == sign else success
+
 
 @dataclass(frozen=True)
 class Question:
@@ -54,6 +75,7 @@ class Question:
     puzzles: tuple[Puzzle, ...] = ()
     released: tuple[Puzzle, ...] = ()
     probe: Puzzle | None = None
+    refutes: str = ''  # For a single guess only; a receipt that would rule it out.
 
 
 def _reconsider(owner, tick, history, prior):
@@ -89,7 +111,7 @@ def _reconsider(owner, tick, history, prior):
     return tuple(active.values()), ()
 
 
-def _opportunity(b, m, v, puzzles, objections, brake):
+def _opportunity(b, m, v, puzzles, objections, brake, history):
     # With no learned prior over hypotheses, prefer the largest guaranteed
     # fraction eliminated by either answer. Dates break ties, never map order.
     now = dict(zip(AXES, (bool(v.near), bool(b.tired), bool(b.hunger), bool(b.thirst))))
@@ -105,8 +127,11 @@ def _opportunity(b, m, v, puzzles, objections, brake):
         yes = sum(now[name] == sign for name, sign in p.guesses)
         n = len(p.guesses)
         if 0 < yes < n:
-            options.append((Fraction(min(yes, n - yes), n), -p.opened, p))
-    return max(options)[2] if options else None
+            options.append((Fraction(min(yes, n - yes), n), -p.opened, p, ''))
+        elif refutes := p.counterexample(history, now):
+            # A single guess guarantees no elimination; genuine splits come first.
+            options.append((Fraction(0), -p.opened, p, refutes))
+    return max(options)[2:] if options else (None, '')
 
 
 def _inquire(b, target, samples):
@@ -153,8 +178,8 @@ def consider(b: Body, m: Mind, v: View, urge: Impulse, tasks: tuple[Work, ...],
     exchanges = {(c.verb, c.peer): c for c in urge.exchanges if c.peer in v.near and c.verb not in m.veto}
     current = (urge.goal, exchanges.get((urge.proposal.verb, urge.proposal.peer)))
 
-    def question(goal, why, exchange=None, probe=None):
-        return Question(goal, objections, note + why, exchange, inquiry, active, released, probe)
+    def question(goal, why, exchange=None, probe=None, refutes=''):
+        return Question(goal, objections, note + why, exchange, inquiry, active, released, probe, refutes)
     # Compare observed changes on separate axes. Revalue them in the present
     # body. A loss on one axis is not a universal ban on a particular verb.
     cases = {}
@@ -186,10 +211,11 @@ def consider(b: Body, m: Mind, v: View, urge: Impulse, tasks: tuple[Work, ...],
     if commitment and urge.goal == 'explore' and commitment in urge.alternatives:
         return question(commitment, '检查仍有前提的意图')
     if urge.goal == 'explore' and not commitment and not refusal:
-        probe = _opportunity(b, m, v, active, objections, urge.flinch)
+        probe, refutes = _opportunity(b, m, v, active, objections, urge.flinch, history)
         if probe:
-            return question('probe', f'检验 #{probe.opened} {probe.action.verb}@{probe.action.target} 的不同预测',
-                            probe=probe)
+            why = f'若得到 {refutes} 则推翻最后的猜想' if refutes else '区分不同预测'
+            return question('probe', f'检验 #{probe.opened} {probe.action.verb}@{probe.action.target}：{why}',
+                            probe=probe, refutes=refutes)
     return question(urge.goal, '保留眼前提议', current[1])
 
 

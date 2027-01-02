@@ -319,6 +319,29 @@ def _check_probe_priority(b, v, events, gists, standing, urge, review):
     check((review.goal, review.exchange) == winner if winner else review.probe is not None)
 
 
+def _refuting_receipt(b, v, events, puzzle):
+    """Audit an extrapolation against dated uses, without consulting the agenda."""
+    from invariants import SUCCESS
+    (axis, positive), = puzzle.guesses
+    index = ('near', 'tired', 'hunger', 'thirst').index(axis)
+    current = (bool(v.near), bool(b.tired), bool(b.hunger), bool(b.thirst))
+    action = puzzle.action
+    witnessed = False
+    for e in events:
+        if e.peer or (e.verb, e.at, e.tile) != (action.verb, action.target, puzzle.tile):
+            continue
+        if e.tick > puzzle.latest or e.context == current:
+            return ''
+        if e.tick == puzzle.latest:
+            if (not e.goal or e.goal == 'probe' or not any(e.changes) or len(e.context) != 4
+                    or any(type(x) is not bool for x in e.context)):
+                return ''
+            witnessed = e.outcome == ('blocked' if e.context[index] != positive else SUCCESS[action.verb])
+    if not witnessed:
+        return ''
+    return SUCCESS[action.verb] if current[index] != positive else 'blocked'
+
+
 def _check_puzzles(b, v, prior, events, review, idea, urge, busy, standing=(), gists=()):
     """Account for each surviving or refuted prediction, without asking the planner again."""
     from agenda import Puzzle
@@ -361,11 +384,13 @@ def _check_puzzles(b, v, prior, events, review, idea, urge, busy, standing=(), g
     check(review.puzzles == tuple(pending.values()) and review.released == closed)
     q = review.probe
     check((review.goal == 'probe') == (q is not None))
+    if not q or len(q.guesses) != 1:
+        check(review.refutes == '')
     if busy or urge.goal != 'explore':
         check(q is None)
         return
     observed = dict(zip(names, (bool(v.near), bool(b.tired), bool(b.hunger), bool(b.thirst))))
-    def split(p):
+    def opportunity(p):
         c = p.action
         if (p.latest >= v.tick - 1 or c.verb in standing or c in review.objections
                 or distance(b.at, c.target) > 1 or (c.target, p.tile) not in v.tiles
@@ -373,20 +398,24 @@ def _check_puzzles(b, v, prior, events, review, idea, urge, busy, standing=(), g
                 or (c.verb == 'move' and (c.target == b.at or urge.flinch and urge.flinch.at == c.target))
                 or (c.verb == 'pick' and 'fruit' in b.bag) or (c.verb == 'cut' and 'wood' in b.bag)
                 or (c.verb == 'build' and 'wood' not in b.bag)):
-            return 0, 1
+            return None
         n = len(p.guesses)
         agree = sum(observed[name] == sign for name, sign in p.guesses)
-        return min(agree, n - agree), n
-    if any(split(p)[0] for p in review.puzzles):
+        if 0 < agree < n:
+            return min(agree, n - agree), n, ''
+        if n == 1 and (receipt := _refuting_receipt(b, v, events, p)):
+            return 0, 1, receipt
+        return None
+    candidates = {p: item for p in review.puzzles if (item := opportunity(p)) is not None}
+    if candidates:
         _check_probe_priority(b, v, events, gists, standing, urge, review)
     if q is None:
         return
-    check(q in review.puzzles and not review.exchange)
+    check(q in candidates and not review.exchange)
     check(not idea.work and not idea.held and not idea.rejected and idea.topic == review.goal)
-    score, size = split(q)
-    check(score > 0)
-    for p in review.puzzles:
-        other, total = split(p)
+    score, size, contrary = candidates[q]
+    check(review.refutes == contrary)
+    for p, (other, total, _) in candidates.items():
         check((other * size, -p.opened) <= (score * total, -q.opened))
     c = q.action
     check(idea.plan == (() if c.verb in idea.veto else (Choice(c.verb, c.target, reason=SUCCESS[c.verb]),)))
@@ -519,6 +548,7 @@ def _check_decision(b, v, archive, draft, review, idea, visited=()):
         check(d is None and idea.held is None)
         return
     check(d and (d.topic, d.candidate, d.alternative) == (review.goal, idea.plan, draft))
+    check(d.refutes == review.refutes and (review.goal == 'probe' or not d.refutes))
     _check_addresses(d.candidate)
     if review.goal != 'social':
         check(not idea.work)
@@ -537,12 +567,15 @@ def _check_decision(b, v, archive, draft, review, idea, visited=()):
         check(d.precedent == (ref.tick if ref else None))
         readings = {'near': v.near, 'tired': b.tired, 'hunger': b.hunger, 'thirst': b.thirst}
         misses = sum(bool(readings[name]) != sign for name, sign in q.guesses)
-        check(0 < misses < len(q.guesses))
+        if len(q.guesses) == 1:
+            check(ref and d.refutes and d.refutes == _refuting_receipt(b, v, archive.episodes, q))
+        else:
+            check(not d.refutes and 0 < misses < len(q.guesses))
         costly = False
-        if ref and ref.outcome == 'blocked':
+        if ref and (d.refutes or ref.outcome == 'blocked'):
             h, w, t, hp = ref.changes
             costly = hp < 0 or (h < 0 and b.hunger > 0) or (w < 0 and b.thirst > 0) or (t < 0 and b.tired > 0)
-        check(d.mode == ('pass' if costly and 2 * misses > len(q.guesses) else 'adopt'))
+        check(d.mode == ('pass' if costly and (d.refutes or 2 * misses > len(q.guesses)) else 'adopt'))
         return
     matches = [e for e in archive.episodes if (e.verb, e.at, e.peer) == (first.verb, target, first.peer)
                and e.goal == review.goal and (e.at, e.tile) in v.tiles]

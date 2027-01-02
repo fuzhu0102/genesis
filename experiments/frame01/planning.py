@@ -54,6 +54,7 @@ class Decision:
     alternative: Program
     progress: int | None = None
     precedent: int | None = None
+    refutes: str = ''
 
 
 def _key(c):
@@ -63,7 +64,9 @@ def _key(c):
 def _bound_probe(owner, tick, plan, question):
     q = question.probe
     if (question.goal != 'probe' or not q or q not in question.puzzles or q.owner != owner
-            or q.latest >= tick - 1 or len(plan) != 1 or _key(q.action) != _key(plan[0])):
+            or q.latest >= tick - 1 or len(plan) != 1 or _key(q.action) != _key(plan[0])
+            or (len(q.guesses) == 1) != bool(question.refutes)
+            or question.refutes not in ('', 'blocked', dict(EXPECTED)[q.action.verb])):
         raise ValueError('unbound probe')
     return q
 
@@ -112,20 +115,25 @@ class Thought:
             now = dict(near=bool(view.near), tired=bool(body.tired), hunger=bool(body.hunger),
                        thirst=bool(body.thirst))
             yes = sum(now[name] == sign for name, sign in q.guesses)
-            if not 0 < yes < len(q.guesses):
+            challenge = question.refutes
+            if challenge:
+                if challenge != q.counterexample(archive.episodes, now):
+                    raise ValueError('unsupported counterexample')
+            elif not 0 < yes < len(q.guesses):
                 raise ValueError('no competing predictions')
             # A personal cost can outlive the original purpose. A question
             # alone, however, is not evidence for a dated cost.
             prior = next((e for e in reversed(archive.episodes) if e.tick == q.latest
                           and (e.verb, e.at, e.tile, e.peer) == (first.verb, target, kind, '')), None)
-            burden = prior and prior.outcome == 'blocked' and (prior.changes[3] < 0 or any(
+            burden = prior and (prior.changes[3] < 0 or any(
                 need and change < 0 for need, change in zip((body.hunger, body.thirst, body.tired),
                                                            prior.changes[:3])))
-            # Engineering hypothesis: when more explanations predict a miss
-            # and a cost still matters, pass up this occasion, not the puzzle.
-            mode = 'pass' if burden and yes < len(q.guesses) - yes else 'adopt'
+            # A challenge guarantees no elimination. Even a successful use
+            # can have cost enough to make a repeat unattractive right now.
+            weak = challenge or (prior and prior.outcome == 'blocked' and yes < len(q.guesses) - yes)
+            mode = 'pass' if burden and weak else 'adopt'
             return replace(self, decision=Decision(mode, self.topic, self.plan, draft,
-                                                   precedent=prior.tick if prior else None))
+                                                   precedent=prior.tick if prior else None, refutes=challenge))
         example = next((e for e in reversed(archive.episodes)
                         if (e.goal, e.verb, e.peer, e.at, e.tile) ==
                         (self.topic, first.verb, first.peer, target, kind)), None)
@@ -167,6 +175,7 @@ class Thought:
         d = self.decision
         if (bool(self.plan) != bool(d) or d and (
                 (d.topic, d.candidate, d.alternative) != (self.topic, self.plan, draft)
+                or d.refutes != question.refutes or d.refutes and self.topic != 'probe'
                 or d.mode not in ('adopt', 'oppose', 'keep', 'defer', 'pass')
                 or d.mode == 'keep' and (draft.source != 'ongoing' or not draft.grant or d.progress != self.tick - 1)
                 or d.mode == 'defer' and d.precedent != self.tick - 1)):
@@ -174,7 +183,7 @@ class Thought:
         if d and (self.topic == 'probe' or d.mode == 'pass'):
             q = _bound_probe(self.owner, self.tick, self.plan, question)
             if (d.mode not in ('adopt', 'pass') or self.held or draft.aim or d.progress is not None
-                    or d.mode == 'pass' and d.precedent != q.latest):
+                    or (d.mode == 'pass' or d.refutes) and d.precedent != q.latest):
                 raise ValueError('invalid probe decision')
         denied = {_key(c) for c in self.rejected + question.objections}
         if 'wait' in self.veto or _key(Choice('wait')) in denied:
@@ -435,8 +444,8 @@ def deliberate(b: Body, m: Mind, v: View, goal: str, prior: Work | None,
         start = _State(b.at, 'fruit' in b.bag, 'wood' in b.bag)
         plan = tuple(c for c, _ in _options(w, start, target) if _key(c) == _key(probe.action)
                      and c.verb not in veto and _tile(w, target) == probe.tile)
-        why = '检验相互冲突的预测' if plan else '这次无法检验'
-        return Thought(b.key, v.tick, None, plan, veto, note + why, topic=goal)
+        why = '给最后的猜想找反例' if len(probe.guesses) == 1 else '检验相互冲突的预测'
+        return Thought(b.key, v.tick, None, plan, veto, note + (why if plan else '这次无法检验'), topic=goal)
     if goal == 'social':
         plan, rejected = _social(w, m, v, offered, exchange)
         if (offered in v.near and 'fruit' in b.bag and not rejected

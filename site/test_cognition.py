@@ -101,8 +101,11 @@ class CognitionBoard(unittest.TestCase):
     def test_one_remaining_explanation_is_a_limit_not_a_conclusion(self):
         gap = self.board['cognition'][0]['gap']
         html = dashboard.render(self.board, ROOT, BASE)
-        for phrase in ('只剩一种猜想', '不能主动', '反证'):
+        for phrase in ('只剩一种猜想', '不能主动', '反证', '同一情境'):
             self.assertTrue(phrase in gap and phrase in html, phrase)
+        for phrase in ('不渴', '行动前', '反例', '亲历'):
+            self.assertTrue(phrase in self.board['cognition'][0]['known'] and phrase in html, phrase)
+        self.assertIn(BASE + 'experiments/frame01/test_challenge.py', html)
 
     def test_movement_and_thought_are_not_the_same_account(self):
         html = dashboard.render(self.board, ROOT, BASE)
