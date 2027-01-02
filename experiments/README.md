@@ -14,15 +14,19 @@
 | 没发令也有经历吗 | [personal.remember](frame02/personal.py) · [记事对照](frame02/test_personal.py) | 可记录身体变化和表态。回执另备；不反推本人为何没有发令。 |
 | 哪些经历会改变事前估计 | [forecast.forecast](frame02/forecast.py) · [预测对照](frame02/test_forecast.py) | 给定记忆、所见和备选办法，区分直接经验、类比和未分配份额。没有本人取舍的调用者。 |
 
-## B02 候选离线部件（待终审，不串联运行）
+## B02 研究候选
 
-对应[心智运行时候选设计](../docs/mind_runtime.md)。以下每组仅在各自匿名静态合成材料上独立核验，不替代终审验收，未运行闭环或真实模型。
+[两次经历之间的联系](associations/README.md)用独立手填的个人记录查找共同线索，另有四份各自取材的纸面检验。[研究依据](../research/associations.md)说明为什么能找到关联仍不能证明本人愿意行动。未接入 Frame 02。
+
+### 独立边界与反例候选（待终审，各部件分开取材）
+
+对应[独立边界候选设计](../docs/mind_runtime.md)。以下每组仅在各自独立手填的匿名静态材料上核验，不跨部件传递结果、不替代终审验收、未运行闭环或真实模型。
 
 | 要核对什么 | 独立目录与说明 | 已知边界 |
 | --- | --- | --- |
-| 四通道正交交接、LET 跨拍思考、内生显著性与模型反奉承审计 | [mind_runtime](mind_runtime/README.md) · [显著性研究](../research/endogenous_salience.md) · [模型审计研究](../research/model_onboarding_audit.md) | 纯离线标准库检查；诊断替身仅验检测器区分力，真实通用模型准入需另行授权。 |
-| 多方知情矩阵、承诺阶段链（W1–W7 / R1–R8）与保守事件地平线 | [world_epistemics](world_epistemics/README.md) · [多方知情研究](../research/world_epistemics.md) | 只读审计与单拍静态仲裁；复议门禁永不直接签发许可，未接入动态世界调度器。 |
-| 计数器 PRNG 非干涉、SQLite 单调隔离令牌与 D06/E3 灾损门禁 | [continuity_audit](continuity_audit/README.md) · [连续性与隔离令牌研究](../research/continuity_and_fencing.md) | 离线 SQLite 与只读清单门禁；不含真实回档/复活接口，`e3_status` 恒定 `continuity_unproven`。 |
+| 立场与执行分离、跨拍未完成进度、内生显著性与去偏见审计 | [mind_runtime](mind_runtime/README.md) · [显著性研究](../research/endogenous_salience.md) · [模型审计研究](../research/model_onboarding_audit.md) | 纯离线标准库检查；诊断替身仅验检测器区分力，真实通用模型准入需另行授权。 |
+| 多方证据账本、双方独立许可与保守事件地平线（W1–W7 / R1–R8） | [world_epistemics](world_epistemics/README.md) · [多方知情研究](../research/world_epistemics.md) | 世界仅提供接触到的证据而不代判信念；双方交付须双许可；未接入动态调度。 |
+| 计数器 PRNG 非干涉、SQLite 写隔离、计算终止分审与按时点名册灾损门禁 | [continuity_audit](continuity_audit/README.md) · [连续性与隔离令牌研究](../research/continuity_and_fencing.md) | 离线 SQLite 与只读清单门禁；不含真实回档/复活接口，`e3_status` 恒定 `continuity_unproven`。 |
 
 ## B02 旧工程与暂停路线
 
@@ -34,6 +38,10 @@
 [离线分项结果](final-v1/index.md) · [规程](final-v1/protocol.md) · [调用清单](final-v1/calls.md) · [P0](b01/README.md) · [P1](b01/p1.md) · [P2](b01/p2.md) · [P3](b01/p3.md) · [P4](b01/p4.md)。[两窗修订](window_v2/README.md)是结题后的另一组开发例。公开例子不等于正式验收，不能改写冻结结果或启封留出题。
 
 查 P1 的数据契约时，另见[数值及记录约束](b01/p1_base.py)和[字段白名单](b01/p1_shapes.py)。
+
+## 独立研究候选
+
+[没有任务时怎样提出新问题](goal_formation/README.md) · [设计和交接](../docs/goal_formation.md)。亲历组合、解释分歧、记忆联系、同景提及、付出重估和社会线索分别检查。没有接入个人过程或世界。
 
 ## 提交新部件
 

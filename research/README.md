@@ -6,8 +6,10 @@
 
 ## 本人看到、想到和愿意做的事有何区别
 
+- [没人出题时，个体为什么会惦记一件事](goal_formation.md) → [从可能到采纳的设计候选](../docs/goal_formation.md)。用本人过往、同样的机会和相反解释，区分想象、提及、关切和行动。
 - [预测依据](forecast.md) → [Frame 02 的独立对照](../experiments/frame02/README.md)。相同成败，调换亲历线索和后果的配对，估计会变；不证明因果、意愿或本人已经使用估计。
 - [习惯与改道](habits.md) → [现行分工与检验](../docs/architecture.md)。文献、工程先例和工作假设分开读。能按惯例走，不等于今天仍有同一目的。
+- [跨经历联想](associations.md)与[四份独立反例](experience_edges.md) → [可复算的研究候选](../experiments/associations/README.md)。同一个人能串起两段经历，不能据此把它们合成一次亲见。另查来源、画面外知情、撤回和思考时点。
 - [谁能暂缓](authority.md) → [决定权重审](../docs/authority.md)。旧控制器和校验都可能代判。研究新机制时，可以复用这里的问题，不能复用指定的选择作答案。
 - [内生显著性与习惯/遗忘解离（候选）](endogenous_salience.md) → [心智运行时独立检查](../experiments/mind_runtime/README.md)（[C4 焦点](../docs/README.md)）。撤除作者预填关切后，以零领域名词三通路机制区分注意捕获、前瞻惦记与运动惯性，并以 $2^{32}$ 定分母二进量化防长程分母爆炸。
 - [受控通用模型接入与非处方式反奉承审计（候选）](model_onboarding_audit.md) → [心智运行时独立检查](../experiments/mind_runtime/README.md)（[C3 焦点](../docs/README.md)）。给出受控模型接入契约、Spotlighting 隔离输入包、故障即停机解析及 `2×2×2 + Rename` 离线审计检测器（不把某选项钦定为正确答案）。
