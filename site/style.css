@@ -65,6 +65,17 @@ h1{font:900 clamp(56px,5.45vw,84px)/1.24 "Songti SC",STSong,SimSun,serif;letter-
 #frame .head{flex-wrap:wrap;color:var(--green);margin-bottom:10px}
 #frame .chain{font-size:17px;line-height:1.8;background:var(--soft);padding:10px 14px;border-radius:10px;margin-bottom:10px}
 #frame>.refs{margin-top:12px}
+.forecast{margin:22px 0;padding:clamp(13px,2vw,24px);background:white;border:1px solid var(--line);border-radius:16px}
+.forecast p{margin:7px 0;font-size:15px}
+.forecast ul{list-style:none;padding:0;display:grid;gap:12px}
+.forecast li{font-size:14px;font-variant-numeric:tabular-nums}
+.forecast li div{display:flex;height:11px;border-radius:6px;overflow:hidden;margin:4px 0}
+.forecast li span{display:inline-block;margin-right:1em}
+.forecast li span:before{content:"";display:inline-block;width:.65em;height:.65em;margin-right:4px;border-radius:2px}
+.forecast i:first-child,.forecast span:first-of-type:before{background:var(--green)}
+.forecast i:nth-child(2),.forecast span:nth-of-type(2):before{background:var(--accent)}
+.forecast i:last-child,.forecast span:last-of-type:before{background:#94a0ac}
+@media(min-width:830px){.forecast li{display:grid;grid-template-columns:14em 1fr 6.5em 6.5em 7em;gap:8px;align-items:center}.forecast li span{margin:0}}
 #frame .gate,.systems b{color:#9c411a;font-weight:600}
 .systems{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(255px,100%),1fr));gap:12px;margin-top:18px}
 .river-case{display:grid;grid-template-columns:minmax(200px,26%) 1fr;gap:18px;align-items:center;margin:16px 0;padding:16px;border:1px solid var(--line);border-radius:16px;background:#fff}

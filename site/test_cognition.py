@@ -31,6 +31,45 @@ class CognitionBoard(unittest.TestCase):
         self.assertNotIn('同样往前走，哪一步是刚决定的？看手写对照', html)
         self.assertFalse(b['executed'])
 
+    def test_personal_evidence_is_not_a_choice(self):
+        html = dashboard.render(self.board, ROOT, BASE)
+        self.assertIn('Frame 02', self.board['now'])
+        self.assertIn('未接通', self.board['chain'])
+        self.assertIn('还没有在发令前使用预测的思考过程', self.board['intervention'])
+        cards = {s['id']: s for s in self.board['systems']}
+        for area, source in [('B', 'perception'), ('M', 'personal'), ('C', 'forecast')]:
+            region = html.split(f'<article id="frame-{area}">', 1)[1].split('</article>', 1)[0]
+            for prefix in ('', 'test_'):
+                path = f'experiments/frame02/{prefix}{source}.py'
+                self.assertIn(path, cards[area]['evidence'])
+                self.assertIn(BASE + path, region)
+        self.assertEqual(cards['C']['state'], '待建')
+        self.assertIn('未发令', cards['M']['done'])
+        self.assertIn('没认出', cards['B']['done'])
+        self.assertIn('aria-label="个人预测对照"', html)
+        section = html.split('aria-label="个人预测对照"', 1)[1].split('</section>', 1)[0]
+        example = self.board['forecast_example']
+        self.assertEqual([r['parts'] for r in example['rows']], [[13, 27, 9], [27, 13, 9], [3, 3, 1]])
+        self.assertEqual(example['labels'], ['摘到', '落空', '未分配'])
+        for row in example['rows']:
+            line = section.split(row['condition'], 1)[1].split('</li>', 1)[0]
+            for column, n in zip(example['labels'], row['parts'], strict=True):
+                self.assertIn(f'{column} {n}/{sum(row["parts"])}', line)
+        for term in ('13/49', '27/49', '3/7', '不能说明', '独立合成',
+                     BASE + 'research/forecast.md', BASE + 'experiments/frame02/README.md'):
+            self.assertTrue(term in section, term)
+        self.assertNotIn('<script', section)
+        self.assertLess(html.index('个人预测对照'), html.index('旧控制器对照'))
+
+    def test_personal_evidence_cannot_be_moved_to_unrelated_cards(self):
+        for index, path in ((0, 'experiments/frame02/forecast.py'),
+                            (1, 'experiments/frame02/test_personal.py'),
+                            (2, 'experiments/frame02/README.md')):
+            board = copy.deepcopy(self.board)
+            board['systems'][index]['evidence'].append(path)
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                dashboard.render(board, ROOT, BASE)
+
     def test_retired_evidence_keeps_the_limits_of_each_example(self):
         cards = {c['name']: c for c in self.board['cognition']}
         with self.subTest(case='condensed practice only'):

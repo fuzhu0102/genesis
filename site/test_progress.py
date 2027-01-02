@@ -29,7 +29,18 @@ class Progress(unittest.TestCase):
             self.assertIn('静态样景', page)
             self.assertNotIn('<script', page.lower())
             source = 'experiments/frame01/README.md'
-            self.assertEqual(doc['timeline'][-1]['source'], source)
+            personal = 'experiments/frame02/README.md'
+            self.assertEqual(doc['timeline'][-1]['source'], personal)
+            self.assertIn('旧链路仅留文本反例', next(s['text'] for s in doc['timeline']
+                                               if s['title'] == '究竟是谁决定采纳？' and s['source'] == source))
+            topics = {t['id']: t for t in doc['topics']}
+            for topic in ('C3', 'C4', 'D1'):
+                self.assertIn(personal, topics[topic]['sources'])
+            for topic in ('C3', 'C4'):
+                self.assertEqual(topics[topic]['state'], 'open')
+                self.assertIn('research/forecast.md', topics[topic]['sources'])
+            self.assertIn('未分配', topics['C3']['known'])
+            self.assertIn('收件人', topics['D1']['known'])
             history = 'experiments/b02/contact.md'
             self.assertTrue(any(s['source'] == history and '不计入' in s['text']
                                 for s in doc['timeline']))

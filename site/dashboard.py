@@ -37,6 +37,27 @@ def river_sketch():
     <div>''' + ''.join(cells) + '''</div>静态样景 · ● 果子　≈ 水<br>灰色表示视野之外</body></html>'''
 
 
+def forecast_example(example, root, base):
+    """Typeset a fixed published comparison. Do not run the estimator."""
+    sources = ('experiments/frame02/README.md', 'research/forecast.md')
+    if any(not (root / source).is_file() for source in sources):
+        raise ValueError('缺少个人预测对照依据')
+    lines = []
+    for row in example['rows']:
+        parts = row['parts']
+        if len(parts) != 3 or any(type(n) is not int or n < 0 for n in parts) or not sum(parts):
+            raise ValueError('检查后果份额')
+        bars = ''.join(f'<i style="flex:{n}"></i>' for n in parts)
+        text = ''.join(f'<span>{escape(label)} {n}/{sum(parts)}</span>'
+                       for label, n in zip(example['labels'], parts, strict=True))
+        lines.append(f'<li><b>{escape(row["condition"])}</b><div aria-hidden="true">{bars}</div>{text}</li>')
+    return f'''<section class="forecast" aria-label="个人预测对照">
+      <h3>{escape(example['question'])}</h3><p>{escape(example['setup'])}</p>
+      <ul>{''.join(lines)}</ul><p>{escape(example['limit'])}</p>
+      <div class="refs"><a href="{escape(base + sources[0])}">独立检查方法</a>
+      <a href="{escape(base + sources[1])}">份额怎么算？还有哪些解释？</a></div></section>'''
+
+
 def render(board, root, base):
     systems = board['systems']
     if board['executed'] is not False or [s['id'] for s in systems] != list('WBCMSJO'):
@@ -48,19 +69,23 @@ def render(board, root, base):
     repo, revision = base.rstrip('/').rsplit('/blob/', 1)
     names = {}
     cards = []
+    personal = {'B': 'perception', 'C': 'forecast', 'M': 'personal'}
     for s in systems:
         if s['state'] not in {'待建', '部分', '单测', '静查'}:
             raise ValueError('未知工程状态')
         if not s['evidence'] or not set(s['needs']) <= names.keys():
             raise ValueError('缺少依据或前置系统')
         refs = []
+        module = personal.get(s['id'])
+        local = {f'experiments/frame02/{prefix}{module}.py' for prefix in ('', 'test_')} if module else set()
         for path in s['evidence']:
-            if not re.fullmatch(r'(?:experiments/frame01|docs|research)/[a-zA-Z0-9_]+\.(?:py|md)', path) or not (root / path).is_file():
+            if (not (path in local or re.fullmatch(r'(?:experiments/frame01|docs|research)/[a-zA-Z0-9_]+\.(?:py|md)', path))
+                    or not (root / path).is_file()):
                 raise ValueError('未知工程依据')
             refs.append(f'<a href="{escape(base+path)}">{path.split("/")[-1]}</a>')
         needs = '、'.join(names[k] for k in s['needs']) or '基础规则'
         names[s['id']] = escape(s['name'])
-        draft = urlencode(dict(title=f'Frame 01 · {s["name"]}：',
+        draft = urlencode(dict(title=f'B02 · {s["name"]}：',
                                body=f'版本：{revision}\n已有：{s["done"]}\n待验：{s["gap"]}\n\n'
                                     '我认为哪里不对：\n一个可复核的匿名例子：\n'))
         refs.append(f'<a href="{escape(repo)}/issues/new?{escape(draft)}" data-feedback="frame" '
@@ -114,6 +139,7 @@ def render(board, root, base):
       <h3 class="chain">{escape(board['chain'])}</h3>
       <p>{escape(board['now'])}</p><p class="gate">{escape(board['intervention'])}</p>
       <p class="refs"><a href="{escape(base)}docs/authority.md">谁在替个体决定？看逐项复核和替代路线</a></p>
+      {forecast_example(board['forecast_example'], root, base)}
       {cognition}
       <details class="tradeoffs"><summary>旧控制器对照 · 同样往前走，哪一步是刚决定的？</summary>
       <ul>{movement}</ul><p><a href="{escape(base+'research/habits.md')}">习惯与主动控制的研究分歧</a> ·
@@ -129,4 +155,4 @@ def render(board, root, base):
       <div class="refs"><a href="{escape(base)}docs/cognition.md">旧协作方案与局限</a>
       <a href="{escape(base)}docs/frame01.md">旧接口基线</a>
       <a href="{escape(base)}experiments/frame01/wiring.py">已退役的入口</a>
-      <a href="{escape(base)}experiments/frame01/README.md">怎样复核</a></div>'''
+      <a href="{escape(base)}experiments/frame01/README.md">怎样复核旧例</a></div>'''

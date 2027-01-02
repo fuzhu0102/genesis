@@ -1,9 +1,20 @@
 {
   "executed": false,
-  "milestone": "旧控制链已隔离 · 入口锁止",
+  "milestone": "旧控制链已隔离 · 个人预测单独验证 · 入口锁止",
   "chain": "目标链路（未接通）：本人所见 → 预测与权衡 → 许可 → 动作 → 共同后果 → 个人学习 → 再次选择",
-  "now": "当前在办：重建发令前的判断。旧版提议按分数排好，找到办法后常会默认采纳，存档校验又要求同一个答案。决定权审查不合格。#41 追溯排序来源，#42 记录解释失败，两项暂缓合并。验收演化的自主性，不看生存率。闭环未运行。",
-  "intervention": "需要干预：目前没有待批事项。阻塞：想出办法后是否采纳，不能再由程序规定。先用个人经历预测几个办法的后果，再独立检验权衡能否改变取舍。个人关切、长期步法和未采用的方案须按新标准复核。未达认知试跑条件，初态与解锁须另批。未联试。",
+  "now": "当前在办：Frame 02 分别检查了个人观察、记事和预测，三者未接通。旧版默认采纳，存档校验还会排除合法决定，决定权审查不合格。#41、#42 暂缓。验收演化的自主性，不看生存率。闭环未运行。",
+  "intervention": "需要干预：目前没有待批事项。阻塞：还没有在发令前使用预测的思考过程。想出办法后是否采纳，取决于本人如何看待后果、代价和未知。个人关切、长期步法和未采用的方案仍须复核。未达认知试跑条件，初态与解锁须另批。未联试。",
+  "forecast_example": {
+    "question": "四次成败都一样，为什么这次预期不同？",
+    "setup": "两组独立合成记录都是落空、摘到、落空、摘到。当下都看见远处的 X，只换过去哪几次见过 X。下图是预测器给各类后果的份额。",
+    "labels": ["摘到", "落空", "未分配"],
+    "rows": [
+      {"condition":"只在落空时见过 X", "parts":[13,27,9]},
+      {"condition":"只在摘到时见过 X", "parts":[27,13,9]},
+      {"condition":"这次看不见远格，两组相同", "parts":[3,3,1]}
+    ],
+    "limit": "第三行把当下改为夜间，远格超出视距。差异消失不能说明 X 阻拦过谁。未分配的份额留给未知，不是失败率。预测器不会决定要不要伸手。"
+  },
   "status_legend": ["尚未研究", "已有方案", "测试替身", "真实实现", "独立验证", "静态接线", "实际联试"],
   "status_explanation": "旧例的判断只代表测试替身。独立验证指单个部件收到独立合成输入；静态接线只查源码。两者都不是连续生活的证据。",
   "movement": [
@@ -31,16 +42,16 @@
   "conflicts": "研究分歧：预测落空和不再在意怎样区分？一次放下行动不代表放下疑问。待复核的是旧控制器之外，个人经历怎样改变注意与选择。",
   "work": [
     {"area":"产品","decision":"没有访客、任务或指定主角。每个人都可以不行动。","risk":"能等待不等于长期有自己的生活。"},
-    {"area":"研发","decision":"先隔离旧控制器，分开实现个人预测、思考、动作与全员交接。","risk":"替换决策者却保留旧校验会再次排除合法取舍。"},
-    {"area":"研究","decision":"互换经历关联、遮掉线索、换用新场景，分别查预测和判断。","risk":"若要为每个场景加规则，应换机制。"},
+    {"area":"研发","decision":"追查每个人的回执从何而来，包括没发令的人。","risk":"记录内部一致，仍可能混入本人不该知道的事。"},
+    {"area":"研究","decision":"另给判断部件独立材料，改变后果、代价和不确定性。","risk":"若只改变理由而不影响任何取舍，或每换一个场景就要加规则，应换机制。"},
     {"area":"管理","decision":"逐路径复核；一处代决策就不能放行。","risk":"合并或自动检查通过都不授予执行许可。"},
     {"area":"可视化","decision":"分开呈现旧例、可复用部件和待解决问题。","risk":"静态样景不是世界实况。"}
   ],
   "systems": [
     {"id":"W","name":"共同世界与时间","state":"单测","done":"昼夜、再生、采集、搭桥与共同争用","gap":"新路径下的间接影响和无人关注者","needs":[],"evidence":["experiments/frame01/effects.py","experiments/frame01/test_effects.py"]},
-    {"id":"B","name":"身体与感知","state":"单测","done":"局部视野、身体变化和动作保护","gap":"感知差异能否成为本人可用证据","needs":["W"],"evidence":["experiments/frame01/frame.py","experiments/frame01/motor.py"]},
-    {"id":"C","name":"心智与决策","state":"待建","done":"已隔离替本人决定的旧链路，仅保留分片搜索等候选机制","gap":"发令前的推理、权衡与自主采纳","needs":["B"],"evidence":["docs/authority.md","experiments/frame01/planning.py","experiments/frame01/wiring.py"]},
-    {"id":"M","name":"记忆与成长","state":"部分","done":"可分开存放原预期与实际结果","gap":"跨情境提取、学习、遗忘与纠错","needs":["B","W"],"evidence":["experiments/frame01/experience.py","research/cognition.md"]},
+    {"id":"B","name":"身体与感知","state":"单测","done":"能区分视野外、看见空格、看见人却没认出。可以听见视野外的人。动作保护另查。","gap":"如何认出某人，谁实际向本人投递消息","needs":["W"],"evidence":["experiments/frame02/perception.py","experiments/frame02/test_perception.py","experiments/frame01/motor.py"]},
+    {"id":"C","name":"心智与决策","state":"待建","done":"旧链已隔离。独立估计器能按给定经历比较后果分布，不评价好坏，也不发令。","gap":"谁提出办法、形成动机、考虑反证，并在发令前决定采纳、暂缓或拒绝","needs":["B"],"evidence":["experiments/frame02/forecast.py","experiments/frame02/test_forecast.py","docs/authority.md","experiments/frame01/wiring.py"]},
+    {"id":"M","name":"记忆与成长","state":"部分","done":"未发令也能记下身体变化和收到的表态。手填的主动等待与没有指令分开记。","gap":"共同结算怎样成为个人经历，怎样选择性记住、遗忘与重构","needs":["B","W"],"evidence":["experiments/frame02/personal.py","experiments/frame02/test_personal.py","research/forecast.md"]},
     {"id":"S","name":"社会交互","state":"部分","done":"独立检查谁向谁表过态、谁听见了、双方有无当拍许可。","gap":"旧成败计数不能替本人判断对方或否决交付","needs":["B","C"],"evidence":["experiments/frame01/test_control.py","experiments/frame01/test_effects.py","experiments/frame01/test_thread.py"]},
     {"id":"J","name":"调度与持久化","state":"部分","done":"全员名单、暂停门、事务追加可单独核对","gap":"隔离旧代判逻辑后，重新接入在途状态及故障停步","needs":["W","M","S"],"evidence":["experiments/frame01/boundary.py","experiments/frame01/test_boundary.py"]},
     {"id":"O","name":"观察与管理","state":"单测","done":"可读手写记录，能确认暂停到达哪一拍","gap":"区分在想、拒绝、未发令和宿主故障；未做恢复或运行中暂停对照","needs":["J"],"evidence":["experiments/frame01/boundary.py","experiments/frame01/test_thread.py","experiments/frame01/test_boundary.py"]}
