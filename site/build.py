@@ -58,6 +58,8 @@ SOURCES = {
     "experiments/final-v1/protocol.md": "实验规程",
     "research/final-v1/index.md": "研究依据",
     "research/b02/sleep.md": "乙睡着的那一夜",
+    "research/personal_retention.md": "忘了是哪天，旧依据还能改正吗？",
+    "experiments/personal_retention/README.md": "相同保留预算下的更正和重新分组",
     "research/b02/measures.md": "学习与撤回的研究依据",
     "experiments/b02/README.md": "B02 原实验设计稿与开发数据（路线暂停）",
     "experiments/b02/preflight.md": "B02 离线预检",
