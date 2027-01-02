@@ -60,6 +60,36 @@ class Planning(unittest.TestCase):
         self.assertIn((GO, PICK), t.work.frontier)
         json.dumps(asdict(t), allow_nan=False)
 
+    def test_a_neighbors_harvest_does_not_spend_my_water_search_slice(self):
+        from planning import Work, deliberate
+        west, at, south, east, pond = (0, 0), (1, 0), (1, 1), (2, 0), (3, 0)
+        tiles = ((west, '*'), ((0, 1), '#'), (at, '.'), (south, 'T'),
+                 (east, 'T'), ((2, 1), '#'), (pond, '~'))
+        b = Body('A', at, 0, 0, thirst=6)
+        cut = Choice('cut', south, reason='cut')
+        fell = Choice('cut', east, reason='cut')
+        move = Choice('move', east, reason='moved')
+        drink = Choice('drink', pond, reason='drank')
+        # Specify both boundaries independently. No result becomes the next input.
+        prior = Work('A', 0, 'water', at, ((fell,), (cut, Choice('move', south, reason='moved'))),
+                     ((), (cut,)), tiles, (west,))
+        first = deliberate(b, Mind(), View(0, at, tiles, ('B',), (west,)), 'water', None, ())
+        self.assertEqual((first.plan, first.work), ((), prior))
+        past = Mind(past=(Trace(0, at, 'wait', 'still', expected='still'),))
+        for ground in ('*', '+'):
+            with self.subTest(ground=ground):
+                v = View(1, at, ((west, ground),) + tiles[1:], ('B',), (west,))
+                result = deliberate(b, past, v, 'water', prior, ())
+                self.assertEqual((result.plan, result.work), ((fell, move, drink), None))
+        open_tiles = tuple((p, '.' if p == east else tile) for p, tile in tiles)
+        opened = View(1, at, open_tiles, ('B',), (west,))
+        self.assertEqual(deliberate(b, past, opened, 'water', prior, ()).plan, (move, drink))
+        for v, m in ((replace(opened, occupied=(east,)), past),
+                     (replace(opened, tiles=tiles), replace(past, veto=('cut',))),
+                     (replace(opened, tiles=tiles[:-1]), past)):
+            with self.subTest(view=v, veto=m.veto):
+                self.assertFalse(deliberate(b, m, v, 'water', prior, ()).plan)
+
     def test_resume_preserves_depth_across_time_and_irrelevant_changes(self):
         from planning import Work, deliberate
         prior = Work('Q', 1, 'food', HERE, ((GO, PICK), (GO, Choice('move', FAR, reason='moved'))),

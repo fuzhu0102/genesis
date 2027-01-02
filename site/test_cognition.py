@@ -91,6 +91,13 @@ class CognitionBoard(unittest.TestCase):
             with self.assertRaises(ValueError):
                 dashboard.render(bad, ROOT, BASE)
 
+    def test_saved_search_is_not_a_new_decision(self):
+        text = self.board['thinking'] + self.board['intervention']
+        html = dashboard.render(self.board, ROOT, BASE)
+        for phrase in ('邻居摘果', '找水', '新路', '搜索额度', '主动改向', '未联试'):
+            self.assertTrue(phrase in text and phrase in html, phrase)
+        self.assertIn(BASE + 'experiments/frame01/test_planning.py', html)
+
     def test_movement_and_thought_are_not_the_same_account(self):
         html = dashboard.render(self.board, ROOT, BASE)
         for term in ('习惯', '主动改向', '条件反射', '不替本人选目标', '静态接线'):

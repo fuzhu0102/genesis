@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from control import Program
 from experience import Archive, Impulse
-from frame import Choice, Person, View
+from frame import Choice, Person, View, grid_point
 from motor import Motion, Skill
 from planning import Thought, Work
 from agenda import Question, Resistance
@@ -31,6 +31,26 @@ class Thread:
     resistance: Resistance | None = None
 
 
+def _check_addresses(path):
+    from invariants import check
+    check(type(path) is tuple and all(type(c) is Choice and (c.target is None or grid_point(c.target))
+                                     for c in path))
+
+
+def _check_saved(work, key, tick):
+    """Each copy must be readable independently: True and 1 compare equal in Python."""
+    from invariants import check
+    from planning import LIMIT, DEPTH
+    check(type(work) is Work and work.owner == key and type(work.tick) is int and 0 <= work.tick < tick)
+    check(grid_point(work.origin) and all(grid_point(p) for p, _ in work.tiles)
+          and all(grid_point(p) for p in work.occupied + work.recent))
+    check(type(work.frontier) is tuple and 0 < len(work.frontier) <= LIMIT * 10
+          and type(work.expanded) is tuple and len(work.expanded) <= LIMIT)
+    for path in work.frontier + work.expanded:
+        _check_addresses(path)
+        check(len(path) <= DEPTH)
+
+
 def prior_for(p: Person, tick: int) -> Thread:
     key = p.body.key
     if p.thread is None:
@@ -53,6 +73,10 @@ def prior_for(p: Person, tick: int) -> Thread:
             or (r.thought.pending and (r.thought.pending.owner, r.thought.pending.tick,
                                        r.thought.pending.goal) != (key, tick - 1, r.considered))):
         raise ValueError('foreign or stale cognitive record')
+    for work in t.tasks:
+        _check_saved(work, key, tick)
+    if r.thought.pending:
+        _check_saved(r.thought.pending, key, tick)
     return t
 
 
@@ -380,7 +404,7 @@ def _check_exchange(b, v, review, idea):
           idea.plan == (first, Choice('give', peer=c.peer, reason='gave')))
 
 
-def _check_route(b, v, review, idea, visited):
+def _check_path(b, v, review, idea, visited, route, *, complete):
     """Check only the supplied path under its stated success assumptions.
 
     No expansion, ranking, motor check or settlement. The old grant may no
@@ -389,11 +413,12 @@ def _check_route(b, v, review, idea, visited):
     from frame import distance
     from invariants import SUCCESS, check
     from planning import DEPTH
-    goal, route = review.goal, idea.plan
-    check(0 < len(route) <= DEPTH and not idea.work)
+    goal = review.goal
+    check(len(route) <= DEPTH)
     tiles, at = dict(v.tiles), b.at
     fruit, wood = 'fruit' in b.bag, 'wood' in b.bag
     trail = set()
+    done = False
     if goal == 'probe':
         q = review.probe
         check(q and len(route) == 1 and (q.action.target, q.tile) in v.tiles
@@ -410,8 +435,7 @@ def _check_route(b, v, review, idea, visited):
                                      (verb == 'rest' and goal == 'rest')))
             done = True
         else:
-            check(type(point) is tuple and len(point) == 2 and all(type(n) is int for n in point)
-                  and point in tiles and distance(at, point) <= 1)
+            check(grid_point(point) and point in tiles and distance(at, point) <= 1)
             tile = tiles[point]
             done = goal == 'probe'
             if verb == 'move':
@@ -431,7 +455,44 @@ def _check_route(b, v, review, idea, visited):
                 wood = verb == 'cut'
                 tiles[point] = '.'
                 trail.clear()
-        check(done == (index == len(route) - 1))
+        check(not done or index == len(route) - 1)
+    # A queued path may already be a solution. It has not yet won the comparison.
+    check(complete is None or done == complete)
+
+
+def _check_slice(b, tick, past, tasks, idea):
+    """Lower bound only. Never enumerate successors or predict queue order."""
+    from frame import distance
+    from invariants import check
+    from planning import SLICE
+    old = next((t for t in tasks if t.goal == idea.topic), None)
+    known, expanded = set(), set()
+    if old:
+        check(old.owner == b.key and 0 <= old.tick < tick)
+        last = past[-1] if past else None
+        moved = old.origin != b.at
+        if not moved or (last and old.tick == last.tick == tick - 1 and last.at == b.at
+                         and last.action == 'move' and last.outcome == 'moved' and distance(old.origin, b.at) == 1):
+            for saved in old.expanded + old.frontier:
+                if moved and (len(saved) < 2 or saved[0] != Choice('move', b.at, reason='moved')):
+                    continue
+                path = saved[1:] if moved else saved
+                known.add(path)
+                if saved in old.expanded:
+                    expanded.add(path)
+
+    work = idea.work
+    paths = work.expanded + work.frontier if work else (idea.plan,)
+    # New siblings share one expansion. A saved path earns credit only for
+    # itself, not for every alternative of the same length or first action.
+    required = set(work.expanded) - expanded if work else set()
+    for path in paths:
+        while path and path not in known:
+            path = path[:-1]
+            required.add(path)
+    check(len(required) <= SLICE)
+    if work:
+        check(required.issubset(work.expanded) and len(set(paths)) == len(paths))
 
 
 def _check_decision(b, v, archive, draft, review, idea, visited=()):
@@ -447,8 +508,10 @@ def _check_decision(b, v, archive, draft, review, idea, visited=()):
         check(d is None and idea.held is None)
         return
     check(d and (d.topic, d.candidate, d.alternative) == (review.goal, idea.plan, draft))
+    _check_addresses(d.candidate)
     if review.goal != 'social':
-        _check_route(b, v, review, idea, visited)
+        check(not idea.work)
+        _check_path(b, v, review, idea, visited, idea.plan, complete=True)
     first = idea.plan[0]
     blocked = {(c.verb, c.target, c.peer) for c in review.objections + idea.rejected}
     key = first.verb, first.target, first.peer
@@ -587,7 +650,16 @@ def check_record(scene, p, following, effect):
         check(draft == Program(b.key, tick, 'idle', (), ''))
     # A truncated instruction needs a reason at the exact cut, not just a
     # plausible-looking 'decline' or an objection to a different action.
-    _check_decision(b, v, old.archive, draft, r.review, idea, tuple(t.at for t in p.mind.past[-4:]))
+    visited = tuple(t.at for t in p.mind.past[-4:])
+    _check_decision(b, v, old.archive, draft, r.review, idea, visited)
+    if idea.work:
+        check(idea.work.recent == visited and r.considered not in ('probe', 'social'))
+        for prefix in idea.work.expanded:
+            _check_path(b, v, r.review, idea, visited, prefix, complete=False)
+        for prefix in idea.work.frontier:
+            _check_path(b, v, r.review, idea, visited, prefix, complete=None)
+    if r.considered not in ('probe', 'social') and (idea.plan or idea.work):
+        _check_slice(b, tick, p.mind.past, old.tasks, idea)
     mode = idea.decision.mode if idea.decision else None
     override = mode == 'adopt'
     intended = idea.plan if override else draft.grant

@@ -5,6 +5,11 @@ Point = tuple[int, int]
 Tile = tuple[Point, str]
 
 
+def grid_point(p):
+    """A saved cell must still be a grid address when read back, not a numeric alias."""
+    return type(p) is tuple and len(p) == 2 and all(type(n) is int and n >= 0 for n in p)
+
+
 @dataclass(frozen=True)
 class Body:
     key: str

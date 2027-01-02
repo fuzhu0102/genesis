@@ -1,7 +1,7 @@
 """Personal attention: compare remembered changes, not the world's damage schedule."""
 from dataclasses import dataclass, replace
 from fractions import Fraction
-from frame import Body, Choice, Mind, View, distance
+from frame import Body, Choice, Mind, View, distance, grid_point
 from experience import Archive, Impulse
 from planning import Work
 
@@ -37,7 +37,7 @@ class Puzzle:
 
     def __post_init__(self):
         if (not self.owner or not 0 <= self.opened <= self.latest or not self.guesses
-                or self.action.verb not in LOCAL or self.action.target is None
+                or self.action.verb not in LOCAL or not grid_point(self.action.target)
                 or self.action != Choice(self.action.verb, self.action.target)
                 or tuple(x for x, _ in self.guesses) != tuple(x for x in AXES if x in dict(self.guesses))
                 or any(type(value) is not bool for _, value in self.guesses)):

@@ -14,7 +14,7 @@ Mind、View、lessons 不带归属字段，必须由调用方保证同源。
 """
 from dataclasses import dataclass, field, replace
 from control import Program, SOCIAL
-from frame import Body, Choice, Mind, Point, Tile, View, distance
+from frame import Body, Choice, Mind, Point, Tile, View, distance, grid_point
 
 
 Path = tuple[Choice, ...]
@@ -221,10 +221,6 @@ def _tile(w, point):
     return next((t for p, t in w.tiles if p == point), None)
 
 
-def _point(p):
-    return type(p) is tuple and len(p) == 2 and all(type(n) is int and n >= 0 for n in p)
-
-
 def _options(w, s, p):
     """只在假设成功的分支里增加材料、改变通路；不写入视野。"""
     if p is None:
@@ -290,7 +286,7 @@ def _project(w, path):
         return None
     s = _State(w.origin, 'fruit' in w.bag, 'wood' in w.bag)
     for i, action in enumerate(path):
-        if type(action) is not Choice or (action.target is not None and not _point(action.target)):
+        if type(action) is not Choice or (action.target is not None and not grid_point(action.target)):
             return None
         if _done(w, path[:i]) or action.verb in w.veto:
             return None
@@ -300,12 +296,25 @@ def _project(w, path):
     return s
 
 
-def _local(w, point):
-    return tuple((p, t, p in w.occupied) for p, t in w.tiles if distance(p, point) <= 1)
+def _branches(w, path, state):
+    if len(path) < DEPTH:
+        for point in (None,) + tuple(p for p, _ in w.tiles):
+            for action, after in _options(w, state, point):
+                if action.verb not in w.veto:
+                    yield action, after
+
+
+def _covered(w, path, state, old, saved):
+    """只比两次假设下可用的下一步，不延伸路径。失效的旧子路另行逐条剔除。"""
+    previous = _project(old, saved)
+    if previous is None or _done(old, saved):
+        return False
+    known = {c for c, _ in _branches(old, saved, previous)}
+    return all(c in known for c, _ in _branches(w, path, state))
 
 
 def _resume(w, old, past):
-    """核对缓存路径；重开邻接条件改变的节点，独立分支仍可接续。"""
+    """核对缓存路径；有新选择才重开旧节点，独立分支仍可接续。"""
     root = (((), _project(w, ())),)
     if not old or old.goal != w.goal or old.origin is None:
         return root, ()
@@ -329,8 +338,7 @@ def _resume(w, old, past):
         s = _project(w, path)
         if s is None:
             continue
-        if (saved in old.expanded and not _done(w, path) and w.bag == old.bag
-                and w.veto == old.veto and _local(w, s.at) == _local(old, s.at)):
+        if saved in old.expanded and not _done(w, path) and _covered(w, path, s, old, saved):
             expanded += (path,)
         else:
             queue += ((path, s),)
@@ -405,7 +413,7 @@ def deliberate(b: Body, m: Mind, v: View, goal: str, prior: Work | None,
     if not b.key or b.at != v.at or b.health <= 0 or v.tick < 0:
         raise ValueError('身体或视野无效')
     points = tuple(p for p, _ in v.tiles)
-    if not all(_point(p) for p in (b.at, v.at) + points + v.occupied):
+    if not all(grid_point(p) for p in (b.at, v.at) + points + v.occupied):
         raise ValueError('非法位置')
     if any(p in points[:i] for i, p in enumerate(points)):
         raise ValueError('重复的视野格')
@@ -454,10 +462,8 @@ def deliberate(b: Body, m: Mind, v: View, goal: str, prior: Work | None,
             return Thought(b.key, v.tick, work, (), veto, note + '未决', topic=goal)
         queue = queue[1:]
         expanded += (path,)
-        if len(path) < DEPTH:
-            for point in (None,) + tuple(p for p, _ in w.tiles):
-                for action, after in _options(w, s, point):
-                    child = path + (action,)
-                    if action.verb not in w.veto and child not in expanded and (child, after) not in queue:
-                        queue += ((child, after),)
+        for action, after in _branches(w, path, s):
+            child = path + (action,)
+            if child not in expanded and (child, after) not in queue:
+                queue += ((child, after),)
     return Thought(b.key, v.tick, None, (), veto, note + '搜索范围内未找到可行办法', topic=goal)
