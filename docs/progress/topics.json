@@ -206,7 +206,7 @@
     "id": "C3",
     "title": "想起与采纳",
     "question": "想起一段灯声，就一定想再去听吗？",
-    "known": "同一份休息方案，旧核对器接受采纳，却拒绝暂缓。旧链已隔离。新估计器能分别列出同一动作的直接经验、类比和未分配份额；暂时没有人用它作决定。",
+    "known": "旧核对器接受采纳却拒绝暂缓，已隔离。新估计器能区分直接经验、类比和未分配份额。另给一个当前可见的线索，检索工具能用共同线索找出两次经历，各自保留出处。还没有人主动查询或据此作决定。",
     "open": "本人怎样借助通用模型，在发令前结合经历和预测作出取舍？如何发现模型只在顺从请求者，或核对程序替本人作了决定？",
     "state": "open",
     "sources": [
@@ -214,6 +214,8 @@
       "docs/architecture.md",
       "experiments/frame02/README.md",
       "research/forecast.md",
+      "research/associations.md",
+      "experiments/associations/README.md",
       "research/choice.md",
       "research/cognition.md",
       "experiments/frame01/test_curiosity.py",
@@ -336,7 +338,7 @@
     "id": "D1",
     "title": "提出建议",
     "question": "我建议你送木料，就等于你答应了吗？",
-    "known": "表态、送出和接收各要单独决定。手写消息能核对收件人和到达阶段。听到视野外的人说话，不代表对方会照办。尚未验证共同世界的投递。",
+    "known": "表态、送出和接收各要单独决定。手写消息能核对收件人和到达阶段。纸例中，同样是已经请求撤回、还没收到回执，旧动作可能已结算，也可能被拦住。尚未验证共同世界的投递。",
     "open": "同一次交付落空，双方可能有不同的解释。怎样让各自判断影响下一次交往，而不是按落空次数替本人拒绝？",
     "state": "design",
     "sources": [
@@ -344,6 +346,7 @@
       "docs/architecture.md",
       "experiments/frame02/README.md",
       "docs/continuity/decision-path.md",
+      "research/experience_edges.md",
       "experiments/frame01/README.md"
     ],
     "related": [

@@ -14,6 +14,10 @@
 | 没发令也有经历吗 | [personal.remember](frame02/personal.py) · [记事对照](frame02/test_personal.py) | 可记录身体变化和表态。回执另备；不反推本人为何没有发令。 |
 | 哪些经历会改变事前估计 | [forecast.forecast](frame02/forecast.py) · [预测对照](frame02/test_forecast.py) | 给定记忆、所见和备选办法，区分直接经验、类比和未分配份额。没有本人取舍的调用者。 |
 
+## B02 研究候选
+
+[两次经历之间的联系](associations/README.md)用独立手填的个人记录查找共同线索，另有四份各自取材的纸面检验。[研究依据](../research/associations.md)说明为什么能找到关联仍不能证明本人愿意行动。未接入 Frame 02。
+
 ## B02 旧工程与暂停路线
 
 - [Frame 01](frame01/README.md)：旧控制链退役。[入口](frame01/wiring.py)拒绝执行，[旧控制器](frame01/controller.py.txt)仅供静读。世界、运动、存储等旧部件的局部证据见[系统卡](../docs/progress/frame.json)。[早期视野与选择对照](frame01/test_frame.py)等旧测试里的指定选择不是新实现应该复现的行为。
