@@ -11,7 +11,7 @@
 乙没把木料送来。消息可能没送到，他可能还没想完、不愿送，也可能早就同意了，只是脚步被拦。即使知道他没迈步，也不能替他补上一个理由。下面是当前的三个问题，括号里是需要一起核对的工程系统，具体文件见下表。
 
 - **[C3 想起与采纳](https://fuzhu0102.github.io/genesis/#C3)**（系统 C、M）：读[预测对照](../research/forecast.md)和[谁能否决暂缓](authority.md)。能不能在许可前用上反证，而不是先选好再补理由？可交一份对照：分开改变本人经历和请求者语气，指出哪些信息能到达本人，什么结果仍排除不了模型只是在顺从。主线没有接入负责取舍的推理模型。
-- **[C4 愿意付出多少](https://fuzhu0102.github.io/genesis/#C4)**（系统 C、M、B）：从[习惯与改道](../research/habits.md)找两种解释。亲历过漏雨、听说过漏雨、事后才知道漏雨，各自能改变什么？若只有手填「乙在乎屋顶」才有差异，关切的形成仍未解释。可交一个区分注意、习惯与意愿的反例。
+- **[C4 愿意付出多少](https://fuzhu0102.github.io/genesis/#C4)**（系统 C、M、B）：从[习惯与改道](../research/habits.md)找两种解释。亲历过漏雨、听说过漏雨、事后才知道漏雨，各自能改变什么？若只有手填「乙在乎屋顶」才有差异，关切的形成仍未解释。可交一个区分注意、习惯与意愿的反例。另看[新体验怎样进入尚未作出的判断](experience_reappraisal.md)。
 - **[D1 提出建议](https://fuzhu0102.github.io/genesis/#D1)**（系统 S、B、C、W）：对照[发令路径](continuity/decision-path.md)和[复议](continuity/reconsideration.md)。甲说了、乙听到了、乙愿意、乙给了本次许可、木料交到甲手里，哪一项有原件？可交一张分人、分时点的知情表，把没有来源的格子留空。
 
 **协调位置：** 先查 [#38 主线讨论](https://github.com/fuzhu0102/genesis/issues/38) 与[在途 PR](https://github.com/fuzhu0102/genesis/pulls)，包括评论和后续提交。决定权与替代路线见 [#46](https://github.com/fuzhu0102/genesis/issues/46)，世界与心智的边界见 [#50](https://github.com/fuzhu0102/genesis/issues/50)。先说明准备补哪项证据、会碰哪些文件和接口，等分工确认。问题开放不代表无人做，参与讨论也不等于获准执行。
