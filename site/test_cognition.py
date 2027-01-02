@@ -124,7 +124,7 @@ class CognitionBoard(unittest.TestCase):
 
     def test_a_paper_grant_is_not_an_observed_drink(self):
         html = dashboard.render(self.board, ROOT, BASE)
-        for phrase in ('双泉', '初始疲劳', '第 6 拍', '许可', '纸面推演', '未联试'):
+        for phrase in ('双泉', '初始疲劳', '第 6 拍', '许可', '双泉纸面推演已过局部静审', '未联试'):
             self.assertTrue(phrase in self.board['intervention'] and phrase in html, phrase)
         self.assertFalse(self.board['executed'])
 

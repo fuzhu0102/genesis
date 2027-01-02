@@ -81,6 +81,8 @@ def prior_for(p: Person, tick: int) -> Thread:
     # Equality alone accepts 1 in place of True. A dated observation would
     # then cease to qualify as evidence on the next review. () means unknown.
     for e in t.archive.episodes:
+        if type(e.tick) is not int:
+            raise ValueError('invalid personal history date')
         if (type(e.context) is not tuple or e.context and
                 (len(e.context) != 4 or any(type(flag) is not bool for flag in e.context))):
             raise ValueError('invalid personal history context')

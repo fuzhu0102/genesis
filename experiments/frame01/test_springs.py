@@ -196,7 +196,7 @@ class SavedComparison(unittest.TestCase):
     def _inspect(self, *, source=Influence(10, 'probe'), first=A, events=(MISSED, REST), groups=(),
                  lessons=('rest:rested@1,0', 'drink:blocked@0,0'),
                  cues=('drink:blocked@0,0', 'rest:rested@1,0'), chosen=RIGHT, expected='blocked', tasks=(),
-                 precedent=None, proposal=B, view=VIEW):
+                 precedent=None, proposal=B, view=VIEW, saved_date=None):
         from continuity import Record, Thread, check_record
         from effects import Effect
         from experience import Attempt, Impulse
@@ -218,6 +218,10 @@ class SavedComparison(unittest.TestCase):
         archive = Archive('Q', (*events, Episode(12, 'drink', chosen.target, '~', 'drank', 2, expected,
                                                 context=(False, False, True, True), goal='water', changes=(0, 3, -1, 0))),
                           groups, (*attempts, Attempt(12, chosen, (1, 3, 0, 6), '')))
+        if saved_date is not None:
+            # Only the proposed archive changes, not its source or the decision.
+            archive = replace(archive, episodes=tuple(replace(e, tick=saved_date) if e.tick == saved_date else e
+                                                      for e in archive.episodes))
         d = Decision('adopt', 'water', (chosen,), IDLE, precedent=precedent, influence=source)
         idea = Thought('Q', 12, None, (chosen,), (), '', topic='water', decision=d, bypassed=first)
         urge = Impulse('Q', 12, 'water', Choice('drink', proposal), (), lessons, '', '', alternatives=('water',))
@@ -239,6 +243,12 @@ class SavedComparison(unittest.TestCase):
                        dict(cues=('drink:blocked@0,0', 'drink:blocked@0,0'))):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 self._inspect(**change)
+
+    def test_saved_dates_must_still_be_usable_as_evidence(self):
+        self._inspect()
+        for date in (10.0, 11.0, 12.0):
+            with self.subTest(saved_date=date), self.assertRaises(ValueError):
+                self._inspect(saved_date=date)
 
     def test_equal_numeric_cells_cannot_erase_or_invent_a_displacement(self):
         self._inspect()
