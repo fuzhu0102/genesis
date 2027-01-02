@@ -2,8 +2,8 @@
   "executed": false,
   "milestone": "认知部件已接线 · 入口锁止",
   "chain": "局部感知 → 潜意识与思考相互影响 → 找到办法、权衡是否采纳 → 旧指令、练习或新许可 → 运动执行与中断 → 共同后果 → 个人经验 → 下一次选择",
-  "now": "当前在办：检查环境变化时，每个人能不能接着想自己的事。验收演化的自主性，生存率不是验收标准。#37 的旧评分器只作测试替身。箭头表示静态接线，闭环未运行。",
-  "intervention": "需要干预：目前无需操作。争饮例中，想出办法后是否采纳可以改变。查证取舍与漏报条件停步的修订已过增量静审。未采用的方案也要核对：如果本拍来不及想出新路线，就不能据此记一次主动改向、削弱长期步法。分片接续和存档核对待复核，未联试。阻塞：个人关切怎样变化，才算本人不再在意？未达认知试跑条件。初态、步数、停步和现场处置另审。",
+  "now": "当前在办：一个人没有继续追问，是今天顾不上，还是已经不在意了？验收演化的自主性，生存率不是验收标准。#37 的旧评分器只作测试替身。箭头表示静态接线，闭环未运行。",
+  "intervention": "需要干预：目前无需操作。争饮例中，想出办法后是否采纳可以改变。查证取舍、漏报条件停步和分片接续已过增量静审。未采用的方案也要核对：本拍来不及想出的路线，不能记作主动改向、削弱长期步法。手写检查已能拒绝零进度的未决搜索和类型错误的亲历地点。阻塞：个人关切怎样变化，才算本人不再在意？连续经历中的变化仍待复核，未联试，未达认知试跑条件。初态、步数、停步和现场处置另审。",
   "status_legend": ["尚未研究", "已有方案", "测试替身", "真实实现", "独立验证", "静态接线", "实际联试"],
   "status_explanation": "独立验证只用手写输入检查单个部件。静态接线只查源码里的连接。两者都没有观察到连续生活。",
   "movement": [
@@ -20,7 +20,7 @@
     {"cause":"条件停步","signal":"眼前的格子已空，自己上次在这里意外受阻。条件反射拦下了已经获准的一步。","counterexample":"旧经历可以解释这次停步，却不能证明眼前仍有人挡路。","source":"experiments/frame01/test_thread.py"}
   ],
   "cognition": [
-    {"name":"思考脑", "state":"独立验证", "known":"能比较取材、开路和进食方案，留下没搜完的分支。找到办法后，按旧事选择采纳、先做完手上的事、暂缓或反对。对同一格水，几种猜想给出不同预测。记得上次白费了力气、现在还累，可以决定这次不试。疑问还在，下次重新考虑。", "gap":"查证只比较尚存的猜想和上次能查到的代价。没有学到各个解释有多可信，还可能错过远期好处。", "evidence":["experiments/frame01/planning.py","experiments/frame01/test_planning.py","experiments/frame01/test_adoption.py","experiments/frame01/test_curiosity.py"]},
+    {"name":"思考脑", "state":"独立验证", "known":"能比较取材、开路和进食方案，留下没搜完的分支。找到办法后，按旧事选择采纳、先做完手上的事、暂缓或反对。对同一格水，几种猜想给出不同预测。记得上次白费了力气、现在还累，可以决定这次不试。疑问还在，下次重新考虑。", "gap":"只剩一种猜想时，日常行动仍可能提供反证，但本人不能主动去找反证。还没有学到每个解释有多可信，眼下的代价也可能遮住远期好处。", "evidence":["experiments/frame01/planning.py","experiments/frame01/test_planning.py","experiments/frame01/test_adoption.py","experiments/frame01/test_curiosity.py"]},
     {"name":"潜意识脑", "state":"独立验证", "known":"未决问题会改变注意。练习按地形和方向留下倾向，主动改向会削弱对应的旧步法。只凭概括时，最强的两种步法强度相同就都不启动。", "gap":"相似地面可能唤起不合适的步子。一次纠正有多大影响仍是工程假设。", "evidence":["experiments/frame01/experience.py","experiments/frame01/test_experience.py","experiments/frame01/test_thread.py"]},
     {"name":"运动脑", "state":"独立验证", "known":"落实一步动作或停手，检查眼前地形、占用与疲劳，不替本人选目标。", "gap":"动作按整拍中断，保护不保证避险。", "evidence":["experiments/frame01/motor.py","experiments/frame01/test_motor.py"]},
     {"name":"记忆与成长", "state":"独立验证", "known":"后续得失能改变对旧事的评价。近事不再保留细节，未解的问题仍可记住原地。新证据能排除猜想，全部不符就放下这组解释。BGE 实测词表只帮助找线索。", "gap":"对照只能排除与经历冲突的单一条件。即使只剩饥饿这一条，也不能证明因果。", "evidence":["experiments/frame01/association.py","experiments/frame01/test_experience.py","experiments/frame01/agenda.py"]},

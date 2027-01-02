@@ -88,6 +88,17 @@ class Curiosity(unittest.TestCase):
         result = agenda.consider(B, Mind(), V, EXPLORE, (), '', None, Archive(K, (prior, MISS)))
         self.assertEqual(result.puzzles, (replace(right, opened=5),))
 
+    def test_the_last_guess_can_be_refuted_by_an_ordinary_attempt(self):
+        # Current limitation: no competing prediction, hence no dedicated probe.
+        single = agenda.Puzzle(K, 0, 3, Choice('drink', L), '~', (('hunger', True),))
+        for hunger in (0, 1):
+            quiet = agenda.consider(replace(B, hunger=hunger), Mind(), V, EXPLORE, (), '', None,
+                                    Archive(K, (QUIET,)), (single,))
+            self.assertEqual((quiet.puzzles, quiet.probe, quiet.released), ((single,), None, ()))
+        ordinary = replace(MISS, outcome='drank', expected='drank', relief=1, goal='water')
+        reviewed = agenda.consider(B, Mind(), V, EXPLORE, (), '', None, Archive(K, (ordinary,)), (single,))
+        self.assertEqual((reviewed.puzzles, reviewed.released), ((), (single,)))
+
     def test_a_better_split_beats_the_oldest_question_and_ties_do_not_use_coordinates(self):
         self.assertTrue(hasattr(agenda, 'Puzzle'))
         old = agenda.Puzzle(K, 0, 0, Choice('drink', L), '~',

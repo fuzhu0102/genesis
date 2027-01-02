@@ -94,9 +94,15 @@ class CognitionBoard(unittest.TestCase):
     def test_saved_search_is_not_a_new_decision(self):
         text = self.board['thinking'] + self.board['intervention']
         html = dashboard.render(self.board, ROOT, BASE)
-        for phrase in ('邻居摘果', '找水', '新路', '搜索额度', '主动改向', '未联试'):
+        for phrase in ('邻居摘果', '找水', '新路', '搜索额度', '主动改向', '未联试', '零进度', '亲历地点'):
             self.assertTrue(phrase in text and phrase in html, phrase)
         self.assertIn(BASE + 'experiments/frame01/test_planning.py', html)
+
+    def test_one_remaining_explanation_is_a_limit_not_a_conclusion(self):
+        gap = self.board['cognition'][0]['gap']
+        html = dashboard.render(self.board, ROOT, BASE)
+        for phrase in ('只剩一种猜想', '不能主动', '反证'):
+            self.assertTrue(phrase in gap and phrase in html, phrase)
 
     def test_movement_and_thought_are_not_the_same_account(self):
         html = dashboard.render(self.board, ROOT, BASE)

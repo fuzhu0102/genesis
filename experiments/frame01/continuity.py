@@ -73,6 +73,11 @@ def prior_for(p: Person, tick: int) -> Thread:
             or (r.thought.pending and (r.thought.pending.owner, r.thought.pending.tick,
                                        r.thought.pending.goal) != (key, tick - 1, r.considered))):
         raise ValueError('foreign or stale cognitive record')
+    # Episodes supply the next question's target. Traces supply recent cells
+    # for the next search. Check retained copies as well as this tick's entry.
+    if (any(not grid_point(e.at) for e in t.archive.episodes)
+            or any(not grid_point(trace.at) for trace in p.mind.past)):
+        raise ValueError('invalid personal history location')
     for work in t.tasks:
         _check_saved(work, key, tick)
     if r.thought.pending:
@@ -461,10 +466,10 @@ def _check_path(b, v, review, idea, visited, route, *, complete):
 
 
 def _check_slice(b, tick, past, tasks, idea):
-    """Lower bound only. Never enumerate successors or predict queue order."""
+    """Check necessary expansion evidence without predicting queue order."""
     from frame import distance
     from invariants import check
-    from planning import SLICE
+    from planning import LIMIT, SLICE
     old = next((t for t in tasks if t.goal == idea.topic), None)
     known, expanded = set(), set()
     if old:
@@ -492,7 +497,13 @@ def _check_slice(b, tick, past, tasks, idea):
             required.add(path)
     check(len(required) <= SLICE)
     if work:
-        check(required.issubset(work.expanded) and len(set(paths)) == len(paths))
+        # Only an unfinished search records a full new slice at the end.
+        # A held solution has no such suffix, and a spent tree is not saved.
+        check(SLICE <= len(work.expanded) < LIMIT and work.frontier)
+        fresh = work.expanded[-SLICE:]
+        check(required.issubset(fresh) and len(set(paths)) == len(paths))
+        for i, path in enumerate(fresh):
+            check(not path or path in known or path[:-1] in fresh[:i])
 
 
 def _check_decision(b, v, archive, draft, review, idea, visited=()):
@@ -654,6 +665,14 @@ def check_record(scene, p, following, effect):
     _check_decision(b, v, old.archive, draft, r.review, idea, visited)
     if idea.work:
         check(idea.work.recent == visited and r.considered not in ('probe', 'social'))
+        # Local steps can be legal even when the goal cannot be pursued.
+        if r.considered == 'food':
+            check('eat' not in banned and ('fruit' in b.bag or
+                  ('pick' not in banned and any(t == '*' for _, t in v.tiles))))
+        elif r.considered == 'water':
+            check('drink' not in banned and any(t == '~' for _, t in v.tiles))
+        else:
+            check(('rest' if r.considered == 'rest' else 'move') not in banned)
         for prefix in idea.work.expanded:
             _check_path(b, v, r.review, idea, visited, prefix, complete=False)
         for prefix in idea.work.frontier:

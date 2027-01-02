@@ -236,6 +236,18 @@ class ThreadTests(unittest.TestCase):
         past = (Trace(0, at, 'drink', 'blocked', expected='drank'),)
         p = Person(b, Mind(past=past), Thread(Archive(k, (first,), (), old), Skill(k, last_tick=0), prior))
         scene = Scene(1, ('.~.',), (p, Person(Body('A', (0, 0), 0, 1), Mind())))
+        # Independently check the boundary that saves the surprise, before
+        # any question exists. The order and the receipt retain integer cells.
+        start = Person(replace(b, tired=0), Mind())
+        initial = Scene(0, ('.~.',), (start, Person(Body('A', (0, 0), 0, 0, thirst=8), Mind())))
+        receipt = Effect(b, 'blocked', 0, drink)
+        check_record(initial, start, p, receipt)
+        for point in ((True, 0), (1.0, 0), (1, False)):
+            with self.subTest(source=point), self.assertRaises(ValueError):
+                archive = replace(p.thread.archive, episodes=(replace(first, at=point),))
+                check_record(initial, start, replace(p, thread=replace(p.thread, archive=archive)), receipt)
+        with self.subTest(source='recent movement history'), self.assertRaises(ValueError):
+            check_record(initial, start, replace(p, mind=Mind(past=(replace(past[0], at=(2.0, 0)),))), receipt)
         held = Work(k, 1, 'water', at, ((drink,),), (), tiles, v.occupied)
         d = Decision('defer', 'water', (drink,), draft, precedent=0)
         event = Episode(1, 'wait', at, '.', 'still', 0, 'still', context=(True, True, False, True))
@@ -243,13 +255,15 @@ class ThreadTests(unittest.TestCase):
         skill = Skill(k, last_tick=1)
         case = Puzzle(k, 0, 0, Choice('drink', pond), '~',
                       (('near', False), ('tired', True), ('hunger', True), ('thirst', False)))
-        def inspect(decision, saved, questions=(case,), candidate=(drink,), task=None):
+        def inspect(decision, saved, questions=(case,), candidate=(drink,), task=None, retained=first):
             idea = Thought(k, 1, None, candidate, (), '', topic='water', decision=decision, held=saved)
             r = Record(v, urge, 'water', (), idea, draft, Motion(k, 1, wait, skill, 'idle'), 'still',
                        replace(q, puzzles=questions), draft)
-            following = Thread(Archive(k, (first, event), (), old), skill, r, (task or saved,) if saved else ())
+            following = Thread(Archive(k, (retained, event), (), old), skill, r, (task or saved,) if saved else ())
             check_record(scene, p, Person(b, mind, following), Effect(b, 'still', 1, wait))
         inspect(d, held)
+        with self.assertRaises(ValueError):
+            inspect(d, held, retained=replace(first, at=(True, 0)))
         for target in ((True, 0), (1.0, 0), (1, False)):
             swapped = replace(drink, target=target)
             wrong = replace(held, frontier=((swapped,),))
@@ -464,6 +478,21 @@ class ThreadTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 inspect(bad)
 
+    def test_only_a_full_slice_below_the_tree_limit_can_be_pending(self):
+        from continuity import _check_slice
+        from planning import LIMIT, SLICE
+        # Only the bookkeeping boundary here; geometry is checked separately.
+        at = (0, 0)
+        b = Body('Q', at, 0, 0, thirst=4)
+        paths = tuple((Choice('cut', (x, 0), reason='cut'),) for x in range(LIMIT + 1))
+        def inspect(n):
+            old = Work('Q', 7, 'water', at, paths[n-SLICE:n+1], paths[:n-SLICE], ((at, '.'), ((1, 0), '~')))
+            work = replace(old, tick=8, expanded=paths[:n], frontier=(paths[n],))
+            _check_slice(b, 8, (), (old,), Thought('Q', 8, work, (), (), '', topic='water'))
+        inspect(LIMIT - 1)
+        with self.assertRaises(ValueError):
+            inspect(LIMIT)
+
     def test_only_personal_matching_prefixes_can_reduce_the_slice_cost(self):
         from continuity import _check_slice
         k, at, east, tree = 'Q', (1, 0), (2, 0), (3, 0)
@@ -534,9 +563,9 @@ class ThreadTests(unittest.TestCase):
         draft = Program(k, 2, 'habit', (step,), '')
         urge = Impulse(k, 2, 'food', down, (), (), '', '', routine=Routine(k, 2, step, (0, 1)))
         skill = Skill(k, last_tick=2)
-        def inspect(pending):
+        def inspect(pending, veto=past.veto):
             changed = pending is None
-            thought = Thought(k, 2, pending, route if changed else (), past.veto, '', topic='food',
+            thought = Thought(k, 2, pending, route if changed else (), veto, '', topic='food',
                               decision=Decision('adopt', 'food', route, draft) if changed else None)
             permit = Program(k, 2, 'thought', route, 'food', left) if changed else draft
             barrier = Resistance(k, 2, permit.grant[0], 'fatigue protection')
@@ -547,9 +576,19 @@ class ThreadTests(unittest.TestCase):
             memory = Archive(k, (*events, event), (), (*attempts, Attempt(2, barrier.attempted, (6, 0, 10, 6),
                              barrier.reason)), (replace(cue, strength=1) if changed else cue,))
             a = replace(b, thirst=1)
-            following = Person(a, end, Thread(memory, skill, r, (pending,) if pending else (), barrier))
-            check_record(scene, p, following, Effect(a, 'still', 2, wait))
+            following = Person(a, replace(end, veto=veto), Thread(memory, skill, r, (pending,) if pending else (), barrier))
+            previous_record = replace(prior, thought=replace(prior.thought, veto=veto))
+            before = replace(p, mind=replace(past, veto=veto), thread=replace(p.thread, record=previous_record))
+            check_record(replace(scene, people=(before,)), before, following, Effect(a, 'still', 2, wait))
         inspect(work)
+        forbidden = (*past.veto, 'eat')
+        with self.subTest(reason='no food search when eating is vetoed'), self.assertRaises(ValueError):
+            inspect(replace(work, veto=forbidden), forbidden)
+        for incomplete in (replace(work, expanded=(), frontier=((),)),
+                           replace(work, expanded=((),), frontier=((down,),)),
+                           replace(work, expanded=((down,), ()))):
+            with self.subTest(expanded=incomplete.expanded), self.assertRaises(ValueError):
+                inspect(incomplete)
         for bad in (None, replace(work, frontier=(route,)), replace(work, expanded=(*work.expanded, (down, pick))),
                     replace(work, frontier=((down, pick), (replace(step, reason='moved'), Choice('move', (0, 0), reason='moved')))),
                     replace(work, frontier=((down, replace(pick, target=first)),)),
@@ -986,7 +1025,7 @@ class ThreadTests(unittest.TestCase):
         self.assertEqual(Journal.rules, 'cognition-05')
         b = Body('A', (0, 0), 5, 0)
         far = Body('C', (5, 0), 0, 0)
-        rows = ('.T*...',)
+        rows = ('.T*##.',)
         start = Scene(0, rows, (Person(b, Mind()), Person(far, Mind())))
         order = Choice('wait')
         orders = {k: order for k in 'AC'}
@@ -1004,9 +1043,11 @@ class ThreadTests(unittest.TestCase):
             return Person(body, Mind(past=(Trace(0, body.at, 'wait', 'still', expected='still'),)),
                           Thread(archive, Skill(k, last_tick=0), log, (work,) if work else ()))
         tiles = (((0, 0), '.'), ((1, 0), 'T'), ((2, 0), '*'))
-        w = Work('A', 0, 'food', b.at, ((Choice('cut', (1, 0), reason='cut'),),), ((),), tiles)
+        cut = Choice('cut', (1, 0), reason='cut')
+        go = Choice('move', (1, 0), reason='moved')
+        w = Work('A', 0, 'food', b.at, ((cut, go),), ((), (cut,)), tiles)
         a = handwritten(b, tiles, 'food', w)
-        c = handwritten(far, tuple(((x, 0), '.') for x in (3, 4, 5)), 'explore', None)
+        c = handwritten(far, tuple(((x, 0), rows[0][x]) for x in (3, 4, 5)), 'explore', None)
         with tempfile.TemporaryDirectory(dir=HERE) as d:
             path = Path(d) / 'inert.db'
             with Journal(path, start) as j:
@@ -1031,6 +1072,7 @@ class ThreadTests(unittest.TestCase):
                 saved, = db.execute('SELECT snapshot FROM history WHERE tick=1').fetchone()
                 people = json.loads(saved)['people']
                 self.assertEqual(people[0]['thread']['record']['thought']['work']['goal'], 'food')
+                self.assertEqual(people[0]['thread']['tasks'][0]['expanded'][1][0]['verb'], 'cut')
                 self.assertEqual(people[1]['thread']['archive']['owner'], 'C')
             finally:
                 db.close()
