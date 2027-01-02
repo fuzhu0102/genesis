@@ -11,6 +11,7 @@
 - [习惯与改道](habits.md) → [现行分工与检验](../docs/architecture.md)。文献、工程先例和工作假设分开读。能按惯例走，不等于今天仍有同一目的。
 - [跨经历联想](associations.md)与[四份独立反例](experience_edges.md) → [可复算的研究候选](../experiments/associations/README.md)。同一个人能串起两段经历，不能据此把它们合成一次亲见。另查来源、画面外知情、撤回和思考时点。
 - [谁能暂缓](authority.md) → [决定权重审](../docs/authority.md)。旧控制器和校验都可能代判。研究新机制时，可以复用这里的问题，不能复用指定的选择作答案。
+- [手停了，声音为什么还在](first_direction.md) → [换一种办法，能否保留原来的想象](../docs/first_direction.md)？分开检查什么能被带起、什么能留下，以及两者为什么仍不能证明本人想要。
 
 ## 同一份记录能证明多少
 
