@@ -81,6 +81,8 @@ def prior_for(p: Person, tick: int) -> Thread:
     # Equality alone accepts 1 in place of True. A dated observation would
     # then cease to qualify as evidence on the next review. () means unknown.
     for e in t.archive.episodes:
+        if type(e.tick) is not int:
+            raise ValueError('invalid personal history date')
         if (type(e.context) is not tuple or e.context and
                 (len(e.context) != 4 or any(type(flag) is not bool for flag in e.context))):
             raise ValueError('invalid personal history context')
@@ -401,17 +403,22 @@ def _refuting_receipt(b, v, events, puzzle):
 
 def _check_puzzles(b, v, prior, events, review, idea, urge, busy, standing=(), gists=()):
     """Account for each surviving or refuted prediction, without asking the planner again."""
-    from agenda import Puzzle
+    from agenda import Puzzle, Unexplained
     from frame import distance
     from invariants import SUCCESS, check
     names = ('near', 'tired', 'hunger', 'thirst')
     kinds = {'move': ('.', '*', '+', '='), 'drink': ('~',), 'build': ('~',), 'cut': ('T',), 'pick': ('*',)}
+    # Dates on both copies must survive serialisation as actual tick numbers.
+    check(all(type(q.opened) is int and type(q.latest) is int
+              for group in (prior, review.released, review.puzzles) for q in group))
+    check(all(type(x.tick) is int for x in events))
     def valid(q):
         return q.owner == b.key and q.latest < v.tick - 1 and q.tile in kinds.get(q.action.verb, ())
     check(all(valid(q) for q in prior) and len({q.opened for q in prior}) == len(prior))
     pending = {(q.action.verb, q.action.target, q.tile): q for q in prior}
     check(len(pending) == len(prior))
     closed = ()
+    missing = None
     e = events[-1] if events else None
     if e and e.tick == v.tick - 1 and e.verb in kinds and e.context and not e.peer:
         key = e.verb, e.at, e.tile
@@ -436,9 +443,18 @@ def _check_puzzles(b, v, prior, events, review, idea, urge, busy, standing=(), g
             if kept:
                 pending[key] = Puzzle(b.key, original.opened if original else e.tick, e.tick,
                                       Choice(e.verb, e.at), e.tile, tuple(kept))
-            elif original:
-                closed = (pending.pop(key),)
+            else:
+                if original:
+                    closed = (pending.pop(key),)
+                missing = Unexplained(b.key, Choice(e.verb, e.at), e.tile,
+                                      original.opened if original else None, tuple(x.tick for x in rows))
     check(review.puzzles == tuple(pending.values()) and review.released == closed)
+    gap = review.unexplained
+    check(gap == missing)
+    if gap is not None:
+        check(grid_point(gap.action.target) and type(gap.action.score) is int
+              and (gap.opened is None or type(gap.opened) is int)
+              and all(type(date) is int for date in gap.evidence))
     q = review.probe
     check((review.goal == 'probe') == (q is not None))
     if not q or len(q.guesses) != 1:

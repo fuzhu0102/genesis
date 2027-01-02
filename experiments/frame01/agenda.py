@@ -66,6 +66,16 @@ class Puzzle:
 
 
 @dataclass(frozen=True)
+class Unexplained:
+    """Evidence that no tested sign fits. Not a goal or a judgement of interest."""
+    owner: str
+    action: Choice
+    tile: str
+    opened: int | None  # None: no puzzle ever survived this initial comparison.
+    evidence: tuple[int, ...]
+
+
+@dataclass(frozen=True)
 class Question:
     goal: str
     objections: tuple[Choice, ...]
@@ -76,6 +86,7 @@ class Question:
     released: tuple[Puzzle, ...] = ()
     probe: Puzzle | None = None
     refutes: str = ''  # For a single guess only; a receipt that would rule it out.
+    unexplained: Unexplained | None = None
 
 
 def _reconsider(owner, tick, history, prior):
@@ -85,30 +96,33 @@ def _reconsider(owner, tick, history, prior):
             or any(p.owner != owner or p.latest >= tick - 1 for p in prior)):
         raise ValueError('duplicate, foreign or premature question')
     if not history or history[-1].tick != tick - 1:
-        return prior, ()
+        return prior, (), None
     event = history[-1]
     if event.peer or event.verb not in LOCAL or not event.context:
-        return prior, ()
+        return prior, (), None
     action = Choice(event.verb, event.at)
     key = action, event.tile
     old = active.get(key)
     if not old and (not event.expected or event.expected == event.outcome):
-        return prior, ()
+        return prior, (), None
     guesses = old.guesses if old else tuple((name, sign) for name in AXES for sign in (False, True))
+    evidence = []
     for e in history:
         if (e.verb, e.at, e.tile) != (event.verb, event.at, event.tile) or e.peer or not e.context:
             continue
         if old and e.tick <= old.latest:
             continue
+        evidence.append(e.tick)
         seen = dict(zip(AXES, e.context, strict=True))
         guesses = tuple((name, sign) for name, sign in guesses if (seen[name] == sign) == (e.outcome != 'blocked'))
     if not guesses:
         if old:
             del active[key]
-        return tuple(active.values()), (old,) if old else ()
+        gap = Unexplained(owner, action, event.tile, old.opened if old else None, tuple(evidence))
+        return tuple(active.values()), (old,) if old else (), gap
     active[key] = (replace(old, guesses=guesses, latest=event.tick) if old else
                    Puzzle(owner, event.tick, event.tick, action, event.tile, guesses))
-    return tuple(active.values()), ()
+    return tuple(active.values()), (), None
 
 
 def _opportunity(b, m, v, puzzles, objections, brake, history):
@@ -166,7 +180,7 @@ def consider(b: Body, m: Mind, v: View, urge: Impulse, tasks: tuple[Work, ...],
     dates = tuple(t.tick for t in history)
     if archive and (archive.owner != b.key or any(i >= j for i, j in zip((-1, *dates), (*dates, v.tick)))):
         raise ValueError('unbound evidence')
-    active, released = _reconsider(b.key, v.tick, history, puzzles)
+    active, released, gap = _reconsider(b.key, v.tick, history, puzzles)
     note = f'{refusal.attempted.verb}: {refusal.reason}；' if refusal else ''
     samples = archive.attempts if archive else ()
     if any(not previous < s.tick < v.tick for previous, s in zip((-1, *(x.tick for x in samples)), samples)):
@@ -179,7 +193,7 @@ def consider(b: Body, m: Mind, v: View, urge: Impulse, tasks: tuple[Work, ...],
     current = (urge.goal, exchanges.get((urge.proposal.verb, urge.proposal.peer)))
 
     def question(goal, why, exchange=None, probe=None, refutes=''):
-        return Question(goal, objections, note + why, exchange, inquiry, active, released, probe, refutes)
+        return Question(goal, objections, note + why, exchange, inquiry, active, released, probe, refutes, gap)
     # Compare observed changes on separate axes. Revalue them in the present
     # body. A loss on one axis is not a universal ban on a particular verb.
     cases = {}
