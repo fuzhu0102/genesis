@@ -291,13 +291,51 @@ class AdversarialFailureModeFixes(unittest.TestCase):
         self.assertGreater(dw[('blocked',)], dw[('moved',)])
         self.assertGreater(do[('moved',)], do[('blocked',)])
 
-        # Also verify unseen target cell is never fabricated as empty (nighttime radius 1, target 2 away).
-        far = Act('pick', (3, 1))
+        # Also verify unseen target cell is never fabricated as empty (nighttime radius 1, target 2 away),
+        # using the SAME verb 'move' with active history so any leak would alter the forecast.
+        far_move = Act('move', (3, 1))
         b_edge = Body('Q', (1, 1), 2, 3, 1, 6, ())
         night_wall = sense(104, b_edge, ('....', '...#', '....'), (), ())
         night_open = sense(104, b_edge, ('....', '....', '....'), (), ())
-        self.assertEqual(forecast(Memory('Q', events), night_wall, (far,)),
-                         forecast(Memory('Q', events), night_open, (far,)))
+        self.assertEqual(forecast(Memory('Q', events), night_wall, (far_move,)),
+                         forecast(Memory('Q', events), night_open, (far_move,)))
+
+    def test_nighttime_blindness_raises_unresolved_and_separates_hidden_cue_from_noise(self):
+        """Fixes C1a & C1b (#46 review): hiding a historically observed cue at night neither
+        masquerades as seeing the cue nor lowers unresolved below daytime; unobserved swing
+        separates a hidden discriminating cue from irreducible noise."""
+        # C1a: 4 daytime HITs with X -> nighttime blind must raise unresolved above seeing X.
+        evs_a = tuple(Event(seen(t, 'X'), A, HIT) for t in (0, 12, 24, 36))
+        fa_x, = forecast(Memory('Q', evs_a), seen(48, 'X'), (A,))
+        fa_n, = forecast(Memory('Q', evs_a), seen(56, UNSEEN), (A,))
+        self.assertGreater(fa_n.unresolved, fa_x.unresolved)
+        self.assertTrue(any('contact:2,0' in u.cues for u in fa_n.factors[0].unobserved))
+
+        # C1b: X -> MISS, '' -> HIT -> strict monotonicity: day empty < day stranger < night blind.
+        evs_b = history()
+        fb_e, = forecast(evs_b, seen(48, ''), (A,))
+        fb_s, = forecast(evs_b, seen(48, None), (A,))
+        fb_n, = forecast(evs_b, seen(56, UNSEEN), (A,))
+        self.assertLess(fb_e.unresolved, fb_s.unresolved)
+        self.assertLess(fb_s.unresolved, fb_n.unresolved)
+        hidden_cue = next(u for u in fb_n.factors[0].unobserved if 'contact:2,0' in u.cues)
+        self.assertGreater(hidden_cue.swing, 0)
+        self.assertGreater(hidden_cue.share, Fraction(1, 2))
+
+        # Irreducible pure noise (X and '' both 50/50) queried at night -> swing == 0, low share.
+        evs_noise = Memory('Q', tuple(
+            Event(seen(t, c), A, o)
+            for t, c, o in zip(
+                (0, 12, 24, 36, 48, 60, 72, 84),
+                ('X', 'X', '', '', 'X', 'X', '', ''),
+                (MISS, HIT, MISS, HIT, HIT, MISS, HIT, MISS),
+                strict=True,
+            )
+        ))
+        fn_n, = forecast(evs_noise, seen(92, UNSEEN), (A,))
+        noise_cue = next(u for u in fn_n.factors[0].unobserved if 'contact:2,0' in u.cues)
+        self.assertEqual(noise_cue.swing, 0)
+        self.assertGreater(hidden_cue.share, 2 * noise_cue.share)
 
     def test_bocpd_adapts_to_regime_shift_while_staying_confident_when_stationary(self):
         """15 HITs then 5 consecutive MISSes flips prediction cleanly to MISS (>60%, >2.5x HIT),

@@ -30,11 +30,20 @@ class Contrast:
 
 
 @dataclass(frozen=True)
+class UnobservedCue:
+    """Historically observed cue(s) absent from the current local View (pure fact, no order)."""
+    cues: tuple[str, ...]
+    share: Fraction                    # posterior weight of this cue's historical partition
+    swing: Fraction                    # max per-outcome predictive spread across its observed groups
+
+
+@dataclass(frozen=True)
 class FactorForecast:
     components: tuple[str, ...]        # coupled Change components predicted jointly
     outcomes: tuple[tuple[tuple, Fraction], ...]
     unresolved: Fraction               # unassigned mass (Pitman-Yor novelty + changepoint + novel cue)
     contrasts: tuple[Contrast, ...]
+    unobserved: tuple[UnobservedCue, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -193,14 +202,20 @@ def _fields(v: View, act: Act | None) -> dict[str, object]:
 
 
 def _alternatives(rows: list[dict[str, object]]):
-    """Enumerate 0-, 1-, and 2-cue partitions while tracking minimal cue order."""
+    """Enumerate 0-, 1-, and 2-cue partitions over all historically observed keys.
+
+    Including keys observed in rows[:-1] even when absent from rows[-1] prevents
+    nighttime / occluded blindness from silently collapsing a discriminating cue
+    back into the pooled baseline (C1a/C1b).
+    """
     base = (0,) * len(rows)
     partitions: dict[tuple[int, ...], list[tuple[str, ...]]] = {base: [()]}
     min_order: dict[tuple[int, ...], int] = {base: 0}
     single: dict[str, tuple[int, ...]] = {}
-    for key in sorted(rows[-1]):
+    historical_keys = sorted(set().union(*rows[:-1]))
+    for key in historical_keys:
         encoded = _partition((key in row, row.get(key)) for row in rows)
-        if len(set(encoded)) > 1 and any(key in row for row in rows[:-1]):
+        if len(set(encoded)) > 1:
             if encoded not in partitions:
                 partitions[encoded] = []
                 min_order[encoded] = 1
@@ -294,18 +309,34 @@ def _score_and_predict_factor(seq, dates, split, global_counts: Counter,
     qg = split[-1]
     hist = group_hist[qg]
     matches = tuple(t for t, g in zip(dates, split[:-1], strict=True) if g == qg)
-    if not hist:
-        return likelihood, {}, matches
 
-    runs = run_mass[qg]
-    pred: Counter = Counter()
-    for r, m in runs.items():
-        tail = hist[-r:] if r > 0 else []
-        stay = m * (1 - hazard)
-        # The changepoint branch (m * hazard) contributes directly to unresolved mass.
-        for lbl, p in _py_predict(tail, global_counts, discount=discount, theta=theta).items():
-            pred[lbl] += stay * p
-    return likelihood, pred, matches
+    def _group_pred(g_id) -> Counter:
+        g_hist = group_hist[g_id]
+        g_runs = run_mass[g_id]
+        out: Counter = Counter()
+        for r, m in g_runs.items():
+            tail = g_hist[-r:] if r > 0 else []
+            stay = m * (1 - hazard)
+            # The changepoint branch (m * hazard) contributes directly to unresolved mass.
+            for lbl, p in _py_predict(tail, global_counts, discount=discount, theta=theta).items():
+                out[lbl] += stay * p
+        return out
+
+    if not hist:
+        # Compute purely factual predictive swing across observed historical groups
+        # when the query landed in an unmatched/unobserved group.
+        obs_groups = tuple(dict.fromkeys(split[:-1]))
+        swing = Fraction(0)
+        if len(obs_groups) >= 2:
+            g_preds = [_group_pred(g) for g in obs_groups]
+            for p1, p2 in combinations(g_preds, 2):
+                for lbl in global_counts:
+                    diff = abs(p1[lbl] - p2[lbl])
+                    if diff > swing:
+                        swing = diff
+        return likelihood, {}, matches, swing
+
+    return likelihood, _group_pred(qg), matches, Fraction(0)
 
 
 def _estimate_factor(events: list[Event], dates: tuple[int, ...], rows: list[dict[str, object]],
@@ -335,22 +366,29 @@ def _estimate_factor(events: list[Event], dates: tuple[int, ...], rows: list[dic
     total = Fraction(0)
     estimates: Counter = Counter()
     detail = []
+    missing_raw = []
+    now_keys = rows[-1].keys()
     for split, cues in alternatives.items():
         h = split[:-1]
         o = hist_orders[h]
         g_count = len(set(h))
         prior = Fraction(1, (2 ** (g_count - 1)) * extensions[h]) / level_norm[o]
-        ml, pred, matches = _score_and_predict_factor(seq, dates, split, global_counts, hazard=hazard)
+        ml, pred, matches, swing = _score_and_predict_factor(seq, dates, split, global_counts, hazard=hazard)
         mass = prior * ml
         total += mass
         detail.append((tuple(cues), matches, mass))
+        if not matches:
+            absent = tuple(c[0] for c in cues if len(c) == 1 and c[0] not in now_keys)
+            if absent:
+                missing_raw.append((absent, mass, swing))
         for lbl, p in pred.items():
             estimates[lbl] += mass * p
 
     distribution = tuple((lbl, estimates[lbl] / total) for lbl in labels)
     unresolved = 1 - sum((p for _, p in distribution), Fraction(0))
     contrasts = tuple(Contrast(cues, matched, mass / total) for cues, matched, mass in detail)
-    return FactorForecast(factor_keys, distribution, unresolved, contrasts)
+    unobserved = tuple(UnobservedCue(absent, mass / total, swing) for absent, mass, swing in missing_raw)
+    return FactorForecast(factor_keys, distribution, unresolved, contrasts, unobserved)
 
 
 def query_components(item: StructuredForecast, components: tuple[str, ...]
