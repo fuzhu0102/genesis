@@ -24,6 +24,8 @@ class Forecast:
     tick: int
     act: Act | None
     evidence: tuple[int, ...]
+    direct: tuple[int, ...]     # exact action and arguments, not necessarily the same situation
+    analogies: tuple[int, ...]  # same verb, different arguments
     outcomes: tuple[tuple[Change, Fraction], ...]
     unresolved: Fraction
     contrasts: tuple[Contrast, ...]
@@ -35,8 +37,8 @@ def _fields(v: View, act: Act | None):
     fields.update(place=b.at, inventory=tuple(sorted(b.bag)), heard=v.heard)
     if act is not None:
         fields['peer'] = act.peer
-        if act.target is not None:
-            fields['offset'] = act.target[0] - b.at[0], act.target[1] - b.at[1]
+        fields['offset'] = (None if act.target is None else
+                            (act.target[0] - b.at[0], act.target[1] - b.at[1]))
     for (x, y), tile, key in v.cells:
         offset = f'{x-b.at[0]},{y-b.at[1]}'
         fields['tile:' + offset] = tile
@@ -72,7 +74,9 @@ def _alternatives(rows):
 def _estimate(events, now, act):
     relevant = [e for e in events if (e.actual.verb if e.actual else None) == (act.verb if act else None)]
     dates = tuple(e.before.tick for e in relevant)
-    key = now.body.owner, now.tick, act, dates
+    direct = tuple(e.before.tick for e in relevant if e.actual == act)
+    analogies = tuple(e.before.tick for e in relevant if e.actual != act)
+    key = now.body.owner, now.tick, act, dates, direct, analogies
     if not relevant:
         return Forecast(*key, (), Fraction(1), ())
     rows = [_fields(e.before, e.actual) for e in relevant] + [_fields(now, act)]
@@ -107,7 +111,8 @@ def _estimate(events, now, act):
 
 def forecast(memory: Memory, now: View, possibilities: tuple[Act | None, ...]) -> tuple[Forecast, ...]:
     """Estimate, without ranking, every supplied option including unfamiliar ones."""
-    if (memory.owner != now.body.owner or memory.events and memory.events[-1].before.tick >= now.tick
+    if (type(memory) is not Memory or type(now) is not View or memory.owner != now.body.owner
+            or memory.events and memory.events[-1].before.tick >= now.tick
             or type(possibilities) is not tuple or any(a is not None and type(a) is not Act for a in possibilities)):
         raise ValueError('unbound forecast query')
     return tuple(_estimate(memory.events, now, a) for a in possibilities)
