@@ -46,6 +46,13 @@ class Work:
 
 
 @dataclass(frozen=True)
+class Influence:
+    """Source of a change in candidate order. Not a grant or a payoff."""
+    tick: int
+    purpose: str
+
+
+@dataclass(frozen=True)
 class Decision:
     """A judgement about one candidate and the actual alternative it would displace."""
     mode: str
@@ -55,10 +62,29 @@ class Decision:
     progress: int | None = None
     precedent: int | None = None
     refutes: str = ''
+    influence: Influence | None = None
 
 
 def _key(c):
     return c.verb, c.target, c.peer
+
+
+def _source(idea, body, view, events):
+    at = idea.bypassed
+    if at is None:
+        return None
+    sites = sorted(p for p, tile in view.tiles if tile == '~' and distance(body.at, p) <= 1)
+    if (idea.topic != 'water' or not body.thirst or 'drink' in idea.veto or len(idea.plan) != 1
+            or not grid_point(at) or not sites or at != sites[0] or idea.plan[0].verb != 'drink'
+            or idea.plan[0].target not in sites[1:]):
+        raise ValueError('unbound comparison')
+    # Retrieval collapses equal sentences. Even if only one passed a context
+    # filter, do not guess a date from the sentence alone.
+    matches = [e for e in events if (e.verb, e.at, e.outcome) == ('drink', at, 'blocked')]
+    if not matches or any(not grid_point(e.at) or type(e.tick) is not int or e.tile != '~' or e.peer
+                          or e.goal not in ('probe', 'water') for e in matches):
+        raise ValueError('unbound source')
+    return Influence(matches[0].tick, matches[0].goal) if len(matches) == 1 else None
 
 
 def _bound_probe(owner, tick, plan, question):
@@ -83,6 +109,7 @@ class Thought:
     topic: str = field(kw_only=True)
     decision: Decision | None = None
     held: Work | None = None
+    bypassed: Point | None = None  # First direct option displaced in this search, not an earlier intention.
 
     @property
     def pending(self):
@@ -102,6 +129,7 @@ class Thought:
                 or self.decision or self.held or (self.work and self.plan)
                 or any(x >= y for x, y in zip((-1, *dates), (*dates, self.tick)))):
             raise ValueError('unbound proposal or evidence')
+        influence = _source(self, body, view, archive.episodes)
         if not self.plan:
             return self
         first = self.plan[0]
@@ -160,7 +188,7 @@ class Thought:
         else:
             mode = 'adopt'
         decision = Decision(mode, self.topic, self.plan, draft, progress.tick if progress else None,
-                            example.tick if example else None)
+                            example.tick if example else None, influence=influence)
         held = None
         if mode in ('keep', 'defer') and not any(c.peer or c.verb in SOCIAL for c in self.plan):
             # A completed path re-enters the search frontier. _resume must
@@ -464,11 +492,16 @@ def deliberate(b: Body, m: Mind, v: View, goal: str, prior: Work | None,
         return Thought(b.key, v.tick, None, (), veto, note + '缺少可行前提', topic=goal)
     queue, expanded = _resume(w, prior, m.past)
     stop = len(expanded) + SLICE
+    first_drink = None
     while queue:
         queue = tuple(sorted(queue, key=lambda pair: _rank(w, *pair, lessons)))
         path, s = queue[0]
         if _done(w, path):
-            return Thought(b.key, v.tick, None, path, veto, note + '按步数与同地受阻代价选路', topic=goal)
+            # Equal length, zero remaining distance. Only the local risk term
+            # can change the stable order of these already generated choices.
+            bypassed = first_drink if len(path) == 1 and path[0].target != first_drink else None
+            return Thought(b.key, v.tick, None, path, veto, note + '按步数与同地受阻代价选路', topic=goal,
+                           bypassed=bypassed)
         if len(expanded) >= LIMIT:
             break
         if len(expanded) == stop:
@@ -480,4 +513,7 @@ def deliberate(b: Body, m: Mind, v: View, goal: str, prior: Work | None,
             child = path + (action,)
             if child not in expanded and (child, after) not in queue:
                 queue += ((child, after),)
+                if (not path and prior is None and goal == 'water' and b.thirst
+                        and action.verb == 'drink' and first_drink is None):
+                    first_drink = action.target
     return Thought(b.key, v.tick, None, (), veto, note + '搜索范围内未找到可行办法', topic=goal)
