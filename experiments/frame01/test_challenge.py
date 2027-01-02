@@ -87,6 +87,123 @@ class LastGuess(unittest.TestCase):
             inspect(replace(ASK, puzzles=(ONE, other)), puzzles=(ONE, other),
                     view=replace(VIEW, tiles=(*VIEW.tiles, ((3, 0), '~'))))
 
+    def _inspect_drink(self, use=USE, recent=REST, context=(False, False, True, False), wish=IDLE, question=ASK):
+        from continuity import Record, Thread, check_record
+        from effects import Effect
+        from experience import Attempt
+        from frame import Person, Scene, Trace
+        from motor import Motion, Skill
+        # Two handwritten boundaries; only the proposed record is varied.
+        rest = Choice('rest', reason='rested')
+        earlier = replace(EMPTY, tick=7)
+        old_view = View(7, HERE, (((0, 0), '.'), *VIEW.tiles), ('A',), ((0, 0),))
+        previous = Record(old_view, replace(IDLE, tick=7, goal='rest', proposal=rest), 'rest', (),
+                          Thought(K, 7, None, (rest,), (), '', topic='rest',
+                                  decision=Decision('adopt', 'rest', (rest,), earlier)),
+                          Program(K, 7, 'thought', (rest,), 'rest'),
+                          Motion(K, 7, rest, Skill(K, (rest,), rest, 7, 7), 'approved'), 'rested',
+                          Question('rest', (), '', puzzles=(ONE,)), earlier)
+        attempts = (Attempt(6, ROUTE[0], (1, 1, 0, 6), ''), Attempt(7, rest, (1, 0, 1, 6), ''))
+        prior = Thread(Archive(K, (USE, REST), attempts=attempts), Skill(K, last_tick=7), previous)
+        past = (Trace(6, HERE, 'drink', 'drank', expected='drank'), Trace(7, HERE, 'rest', 'rested', expected='rested'))
+        person = Person(BODY, Mind(past=past), prior)
+        scene = Scene(8, ('.~.',), (Person(Body('A', (0, 0), 2, 0, thirst=1), Mind()), person))
+        after = replace(BODY, thirst=1, tired=1)
+        action, = ROUTE
+        receipt = Effect(after, 'blocked', 8, action)
+        goal = question.goal
+        event = Episode(8, 'drink', POND, '~', 'blocked', -2, 'drank', context=context,
+                        goal=goal, changes=(0, -1, -1, 0))
+        motion = Motion(K, 8, action, Skill(K, ROUTE, action, 8, 8), 'approved')
+        memory = Mind(past=(*past, Trace(8, HERE, 'drink', 'blocked', expected='drank')))
+        samples = (*attempts, Attempt(8, action, (2, 0, 0, 6), ''))
+        d = Decision('adopt', goal, ROUTE, EMPTY, precedent=6, refutes=question.refutes)
+        idea = replace(IDEA, topic=goal, decision=d)
+        r = Record(VIEW, wish, goal, (), idea, Program(K, 8, 'thought', ROUTE, goal),
+                   motion, 'drank', question, EMPTY)
+        a = Archive(K, (use, recent, event), attempts=samples)
+        new = Person(after, memory, Thread(a, Skill(K, last_tick=8), r))
+        check_record(scene, person, new, receipt)
+
+    def test_saved_uses_must_still_be_readable_as_personal_evidence(self):
+        self._inspect_drink()
+        for name, fact in (('use', USE), ('recent', REST), ('context', None)):
+            readings = fact.context if fact else (False, False, True, False)
+            for index, flag in enumerate(readings):
+                for alias in (int(flag), float(flag)):
+                    context = (*readings[:index], alias, *readings[index + 1:])
+                    with self.subTest(copy=name, slot=index, value=alias), self.assertRaises(ValueError):
+                        self._inspect_drink(**{name: replace(fact, context=context) if fact else context})
+
+    def test_an_unthirsty_probe_cannot_be_relabeled_as_an_ordinary_drink(self):
+        self._inspect_drink()
+        water = Question('water', (), '', puzzles=(ONE,))
+        for goal, action in (('water', DRINK), ('water', Choice('wait')), ('rest', Choice('rest')),
+                             ('social', Choice('give', peer='A')), ('food', Choice('eat')),
+                             ('shelter', Choice('wait')), ('unknown', Choice('wait'))):
+            for alternatives in ((), (goal,)):
+                wish = replace(IDLE, goal=goal, proposal=action, alternatives=alternatives)
+                with self.subTest(goal=goal, proposal=action, available=alternatives), self.assertRaises(ValueError):
+                    self._inspect_drink(question=water, wish=wish)
+        with self.assertRaises(ValueError):
+            self._inspect_drink(wish=replace(IDLE, alternatives=('explore', 'water')))
+
+    def test_an_available_rest_cannot_explain_switching_to_water_without_a_comparison(self):
+        b = replace(BODY, tired=1)
+        rest = replace(IDLE, goal='rest', proposal=Choice('rest'), alternatives=('rest',))
+        for topic in ('rest', 'water'):
+            q = Question(topic, (), '', puzzles=(ONE,))
+            thought = replace(IDEA, topic=topic, plan=(Choice('rest', reason='rested'),) if topic == 'rest' else ROUTE)
+            if topic == 'rest':
+                _check_puzzles(b, VIEW, (ONE,), (USE, WAIT), q, thought, rest, False)
+            else:
+                with self.assertRaises(ValueError):
+                    _check_puzzles(b, VIEW, (ONE,), (USE, WAIT), q, thought, rest, False)
+
+    def test_free_proposal_can_seek_a_route_without_a_direct_drink(self):
+        from continuity import _check_free_impulse
+        b = replace(BODY, thirst=4)
+        far = View(6, HERE, (((0, 0), '~'), (POND, '#'), (HERE, '.')), ())
+        seek = replace(IDLE, tick=6, goal='water', proposal=Choice('wait', reason='寻找通路 (0, 0)', score=3))
+        _check_free_impulse(b, Mind(), far, seek)
+        for bad in (replace(seek, alternatives=('water',)), replace(seek, proposal=DRINK)):
+            with self.assertRaises(ValueError):
+                _check_free_impulse(b, Mind(), far, bad)
+        with self.assertRaises(ValueError):
+            _check_free_impulse(b, Mind(veto=('drink',)), far, seek)
+        step = replace(seek, proposal=Choice('move', POND), alternatives=('water',))
+        open_path = replace(far, tiles=(((0, 0), '~'), (POND, '.'), (HERE, '.')))
+        _check_free_impulse(b, Mind(), open_path, step)
+        with self.assertRaises(ValueError):
+            _check_free_impulse(b, Mind(), replace(open_path, occupied=(POND,)), step)
+        # Equal pressure leaves the step exploratory, even with water in view.
+        _check_free_impulse(replace(b, thirst=3), Mind(), open_path,
+                            replace(step, goal='explore', alternatives=('explore',)))
+
+    def test_free_proposal_keeps_the_peer_and_support_for_a_change_of_topic(self):
+        from continuity import _check_free_impulse
+        from frame import Trace
+        peer = Choice('give', peer='A')
+        offer = Choice('offer', peer='C')
+        b = replace(BODY, bag=('fruit',))
+        view = replace(VIEW, tick=6, near=('A', 'C'), tiles=((POND, '.'), (HERE, '.'), ((3, 0), '.')),
+                       occupied=(POND, (3, 0)))
+        mind = Mind(past=(Trace(5, HERE, 'offer', 'offered', peer='A'),))
+        wish = replace(IDLE, tick=6, goal='social', proposal=replace(peer, score=3),
+                       alternatives=('food', 'social'), exchanges=(peer, offer))
+        _check_free_impulse(b, mind, view, wish)
+        for bad in (replace(wish, exchanges=(peer,)), replace(wish, proposal=Choice('give', peer='C'))):
+            with self.assertRaises(ValueError):
+                _check_free_impulse(b, mind, view, bad)
+        case = replace(ONE, latest=2)
+        old = Episode(3, 'give', HERE, '.', 'blocked', -1, peer='A', goal='social', changes=(0, 0, -1, 0))
+        other = Episode(4, 'offer', HERE, '.', 'offered', 0, peer='C', goal='social')
+        ask = Question('social', (), '', exchange=offer, puzzles=(case,))
+        idea = Thought(K, 6, None, (), (), '', topic='social')
+        _check_puzzles(b, view, (case,), (old, other), ask, idea, wish, False)
+        with self.assertRaises(ValueError):
+            _check_puzzles(b, view, (case,), (old, other), replace(ask, exchange=peer), idea, wish, False)
+
     def test_audit_checks_the_cost_and_the_claim_before_any_grant(self):
         def inspect(body=BODY, mode='adopt', date=6, refutes='blocked'):
             d = Decision(mode, 'probe', ROUTE, EMPTY, precedent=date, refutes=refutes)

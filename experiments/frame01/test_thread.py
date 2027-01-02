@@ -176,7 +176,7 @@ class ThreadTests(unittest.TestCase):
         ask = Question('probe', (), '', puzzles=(case,), probe=case)
         idle = Program(k, 8, 'idle', (), '')
         earlier = replace(idle, tick=7)
-        wish = Impulse(k, 8, 'explore', wait, (), (), '', '平静')
+        wish = Impulse(k, 8, 'explore', wait, (), (), '', '平静', alternatives=('water',))
         history = Record(replace(v, tick=7), replace(wish, tick=7), 'explore', (),
                          Thought(k, 7, None, (), (), '', topic='explore'), earlier,
                          Motion(k, 7, wait, Skill(k, last_tick=7), 'idle'), 'still',

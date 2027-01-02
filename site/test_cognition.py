@@ -107,6 +107,13 @@ class CognitionBoard(unittest.TestCase):
             self.assertTrue(phrase in self.board['cognition'][0]['known'] and phrase in html, phrase)
         self.assertIn(BASE + 'experiments/frame01/test_challenge.py', html)
 
+    def test_why_someone_drank_needs_more_than_matching_labels(self):
+        html = dashboard.render(self.board, ROOT, BASE)
+        record = next(item for item in self.board['cognition'] if item['name'] == '主体接续')
+        for term in ('解渴', '提议', '布尔', '不重算'):
+            self.assertTrue(term in record['known'] + record['gap'] and term in html, term)
+        self.assertIn('experiments/frame01/test_challenge.py', record['evidence'])
+
     def test_counterexample_is_not_just_a_label_on_a_retry(self):
         story = self.board['cognition'][0]['known']
         html = dashboard.render(self.board, ROOT, BASE)
