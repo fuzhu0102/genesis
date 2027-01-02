@@ -206,7 +206,7 @@
     "id": "C3",
     "title": "想起与采纳",
     "question": "想起一段灯声，就一定想再去听吗？",
-    "known": "旧核对器接受采纳却拒绝暂缓，已隔离。新估计器能区分直接经验、类比和未分配份额。另给一个当前可见的线索，检索工具能用共同线索找出两次经历，各自保留出处。还没有人主动查询或据此作决定。",
+    "known": "旧核对器接受采纳却拒绝暂缓，已隔离。新估计器区分直接经验、类比和未分配份额。给定可见线索能回查两次经历。另有纸例表明，换掉所有名字，仍能认出隔两项再次出现的关系。尚未证明本人会主动想起或采纳。",
     "open": "本人怎样借助通用模型，在发令前结合经历和预测作出取舍？如何发现模型只在顺从请求者，或核对程序替本人作了决定？",
     "state": "open",
     "sources": [
@@ -216,6 +216,9 @@
       "research/forecast.md",
       "research/associations.md",
       "experiments/associations/README.md",
+      "research/personal_inquiry.md",
+      "docs/personal_inquiry.md",
+      "experiments/personal_inquiry/README.md",
       "research/choice.md",
       "research/cognition.md",
       "experiments/frame01/test_curiosity.py",
