@@ -13,6 +13,7 @@
 Mind、View、lessons 不带归属字段，必须由调用方保证同源。
 """
 from dataclasses import dataclass, field, replace
+from control import Program, SOCIAL
 from frame import Body, Choice, Mind, Point, Tile, View, distance
 
 
@@ -45,6 +46,21 @@ class Work:
 
 
 @dataclass(frozen=True)
+class Decision:
+    """A judgement about one candidate and the actual alternative it would displace."""
+    mode: str
+    topic: str
+    candidate: Path
+    alternative: Program
+    progress: int | None = None
+    precedent: int | None = None
+
+
+def _key(c):
+    return c.verb, c.target, c.peer
+
+
+@dataclass(frozen=True)
 class Thought:
     owner: str
     tick: int
@@ -54,41 +70,104 @@ class Thought:
     reason: str
     rejected: Path = ()
     topic: str = field(kw_only=True)
+    decision: Decision | None = None
+    held: Work | None = None
+
+    @property
+    def pending(self):
+        return self.work or self.held
+
+    def weigh(self, body, view, archive, draft, question):
+        """Compare personal evidence after finding a route, before granting it.
+
+        Use the latest matching episode, not a fixed bonus for a particular action.
+        A productive commitment has a presumption of continuity, not a veto.
+        One beat of hesitation after an unexpected loss is an engineering hypothesis.
+        """
+        dates = tuple(e.tick for e in archive.episodes)
+        if ((self.owner, self.tick) != (body.key, view.tick) or body.at != view.at
+                or (draft.owner, draft.tick) != (self.owner, self.tick) or archive.owner != body.key
+                or draft.source not in ('ongoing', 'habit', 'idle') or self.topic != question.goal
+                or self.decision or self.held or (self.work and self.plan)
+                or any(x >= y for x, y in zip((-1, *dates), (*dates, self.tick)))):
+            raise ValueError('unbound proposal or evidence')
+        if not self.plan:
+            return self
+        first = self.plan[0]
+        denied = {_key(c) for c in question.objections + self.rejected}
+        target = first.target or body.at
+        kind = dict(view.tiles).get(target)
+        example = next((e for e in reversed(archive.episodes)
+                        if (e.goal, e.verb, e.peer, e.at, e.tile) ==
+                        (self.topic, first.verb, first.peer, target, kind)), None)
+        last = archive.episodes[-1] if archive.episodes else None
+        progress = None
+        if (draft.source == 'ongoing' and draft.grant and draft.aim and last
+                and (last.tick, last.goal) == (self.tick - 1, draft.aim)
+                and last.relief > 0 and last.outcome not in ('blocked', 'still')
+                and _key(draft.grant[0]) != _key(first) and draft.grant[0].verb not in self.veto
+                and _key(draft.grant[0]) not in denied):
+            progress = last
+        if first.verb in self.veto or _key(first) in denied:
+            mode = 'oppose'
+        elif progress and (not example or example.outcome == 'blocked' or example.relief <= progress.relief):
+            mode = 'keep'
+        elif (example and example.tick == self.tick - 1 and example.outcome == 'blocked'
+              and example.expected and example.expected != example.outcome and example.relief < 0):
+            mode = 'defer'
+        else:
+            mode = 'adopt'
+        decision = Decision(mode, self.topic, self.plan, draft, progress.tick if progress else None,
+                            example.tick if example else None)
+        held = None
+        if mode in ('keep', 'defer') and not any(c.peer or c.verb in SOCIAL for c in self.plan):
+            # A completed path re-enters the search frontier. _resume must
+            # revalidate its assumptions before it can be considered again.
+            held = Work(self.owner, self.tick, self.topic, body.at, (self.plan,), (),
+                        tuple(sorted(view.tiles)), tuple(sorted(view.occupied)), body.bag, self.veto)
+        return replace(self, decision=decision, held=held)
 
     def amend(self, draft, question):
         """主动改写同一动作程序。没有新的指示，就不作改写。"""
-        from control import Program, SOCIAL
         if ((self.owner, self.tick) != (draft.owner, draft.tick) or self.topic != question.goal
                 or draft.source not in ('idle', 'ongoing', 'habit')
                 or self.work and (self.plan or (self.work.owner, self.work.tick, self.work.goal)
                                   != (self.owner, self.tick, question.goal))):
             raise ValueError('stale or conflicting instruction')
 
-        def key(c):
-            return c.verb, c.target, c.peer
-
-        denied = {key(c) for c in self.rejected + question.objections}
-        if 'wait' in self.veto or key(Choice('wait')) in denied:
+        d = self.decision
+        if (bool(self.plan) != bool(d) or d and (
+                (d.topic, d.candidate, d.alternative) != (self.topic, self.plan, draft)
+                or d.mode not in ('adopt', 'oppose', 'keep', 'defer')
+                or d.mode == 'keep' and (draft.source != 'ongoing' or not draft.grant or d.progress != self.tick - 1)
+                or d.mode == 'defer' and d.precedent != self.tick - 1)):
+            raise ValueError('candidate lacks a matching decision')
+        denied = {_key(c) for c in self.rejected + question.objections}
+        if 'wait' in self.veto or _key(Choice('wait')) in denied:
             raise ValueError('cannot remove abstention')
-        path = self.plan or draft.grant
+        if d and d.mode == 'oppose' and self.plan[0].verb not in self.veto and _key(self.plan[0]) not in denied:
+            raise ValueError('unsupported objection')
+        override = d and d.mode in ('adopt', 'oppose')
+        path = self.plan if override else draft.grant
         for i, c in enumerate(path):
-            if c.verb in self.veto or key(c) in denied:
+            paused = i == 0 and d and d.mode == 'defer' and _key(c) == _key(self.plan[0])
+            if c.verb in self.veto or _key(c) in denied or paused:
                 path = path[:i]
                 break
             if c.verb in SOCIAL or c.peer:
                 selected = question.exchange
-                if (i == 0 and self.plan and question.goal == 'social' and selected and c.peer
-                        and c.verb in SOCIAL and key(c) == key(selected)):
+                if (i == 0 and override and question.goal == 'social' and selected and c.peer
+                        and c.verb in SOCIAL and _key(c) == _key(selected)):
                     path = path[:1]
                 else:
                     path = path[:i]
                 break
         correction = None
-        if draft.source == 'habit' and (not path or key(path[0]) != key(draft.grant[0])):
+        if draft.source == 'habit' and (not path or _key(path[0]) != _key(draft.grant[0])):
             correction = draft.grant[0].target
-        if not path and (denied or self.plan or draft.grant):
+        if not path and (denied or override or draft.grant):
             return Program(self.owner, self.tick, 'decline', (), '', correction)
-        if self.plan:
+        if override:
             return Program(self.owner, self.tick, 'thought', path, question.goal, correction)
         return draft if path == draft.grant else replace(draft, grant=path)
 

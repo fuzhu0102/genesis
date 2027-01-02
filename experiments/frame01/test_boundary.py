@@ -237,21 +237,22 @@ class StaticIntegration(unittest.TestCase):
                  if isinstance(n, ast.Call)]
         self.assertEqual(calls, ['PermissionError', 'type', 'ValueError', 'Journal', 'range',
             'stop.checkpoint', 'roster', 'prior_for', 'sense', 'incline', 'prepare', 'consider', 'next', 'retrieve', 'deliberate',
-            'retain', 'idea.amend', 'dispatch', 'Resistance', 'anticipate', 'Record', 'settle', 'people.append',
+            'solution.weigh', 'retain', 'idea.amend', 'dispatch', 'Resistance', 'anticipate', 'Record', 'settle', 'people.append',
             'remember', 'confirm', 'Trace', 'replace', 'Thread', 'people.append', 'Person',
             'Scene', 'tuple', 'book.append', 'summary'])
         code = ast.unparse(fn)
         for edge in ('current = initial', 'for key in roster(current):', 'p = owners[key]',
                      'stop.checkpoint(current.tick)', 'view = sense(current, key)', 'old = prior_for(p, current.tick)',
-                     'focus = old.record.thought.work if old.record else None',
+                     'focus = old.record.thought.pending if old.record else None',
                      'urge = incline(old.archive, p.body, p.mind, view, focus)',
                      'draft = prepare(key, current.tick, p.body.at, old.record.permission if old.record else None, old.archive.episodes[-1] if old.record else None, urge.routine)',
                      'review = consider(p.body, p.mind, view, urge, old.tasks, draft.aim, old.resistance, old.archive)',
                      'work = next((t for t in old.tasks if t.goal == considered), None)',
-                     'considered = review.goal', 'tasks = retain(old.tasks, considered, idea.work)',
+                     'considered = review.goal', 'tasks = retain(old.tasks, considered, idea.pending)',
                      'cues = retrieve(considered, urge.lessons[::-1])',
-                     'idea = deliberate(p.body, p.mind, view, considered, work, cues, review.exchange)',
-                     'intervene = idea.plan or idea.veto or idea.rejected or review.objections',
+                     'solution = deliberate(p.body, p.mind, view, considered, work, cues, review.exchange)',
+                     'idea = solution.weigh(p.body, view, old.archive, draft, review)',
+                     'intervene = idea.decision or idea.veto or idea.rejected or review.objections',
                      'permit = idea.amend(draft, review) if intervene else draft',
                      'record = Record(view, urge, considered, cues, idea, permit, motion, expected, review, draft)',
                      "continuing = permit.source == 'ongoing' and permit.grant == old.skill.remaining",
@@ -271,7 +272,7 @@ class StaticIntegration(unittest.TestCase):
 
     def test_no_other_callers(self):
         stages = {'sense', 'choose', 'settle', 'revise', 'incline', 'remember', 'dispatch',
-                  'prepare', 'amend', 'deliberate', 'anticipate', 'retrieve', 'confirm', 'consider', 'retain'}
+                  'prepare', 'amend', 'weigh', 'deliberate', 'anticipate', 'retrieve', 'confirm', 'consider', 'retain'}
         for path in HERE.glob('*.py'):
             tree = ast.parse(path.read_text(encoding='utf-8'))
             for node in ast.walk(tree):

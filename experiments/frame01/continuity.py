@@ -50,8 +50,8 @@ def prior_for(p: Person, tick: int) -> Thread:
             or t.archive.episodes[-1].tick != tick - 1
             or any((x.owner, x.tick) != (key, tick - 1)
                    for x in (r.impulse, r.thought, r.prepared, r.permission, r.motion))
-            or (r.thought.work and (r.thought.work.owner, r.thought.work.tick,
-                                    r.thought.work.goal) != (key, tick - 1, r.considered))):
+            or (r.thought.pending and (r.thought.pending.owner, r.thought.pending.tick,
+                                       r.thought.pending.goal) != (key, tick - 1, r.considered))):
         raise ValueError('foreign or stale cognitive record')
     return t
 
@@ -154,6 +154,48 @@ def _check_veto(mind, idea):
         check(all(c.verb not in expected for path in idea.work.frontier + idea.work.expanded for c in path))
 
 
+def _check_decision(b, v, archive, draft, review, idea):
+    """Check the witnesses of a reported judgement. Never issue an alternative."""
+    from invariants import check
+    d = idea.decision
+    if not idea.plan:
+        check(d is None and idea.held is None)
+        return
+    check(d and (d.topic, d.candidate, d.alternative) == (review.goal, idea.plan, draft))
+    first = idea.plan[0]
+    blocked = {(c.verb, c.target, c.peer) for c in review.objections + idea.rejected}
+    key = first.verb, first.target, first.peer
+    target = first.target or b.at
+    check(target in dict(v.tiles))
+    matches = [e for e in archive.episodes if (e.verb, e.at, e.peer) == (first.verb, target, first.peer)
+               and e.goal == review.goal and (e.at, e.tile) in v.tiles]
+    ref = matches[-1] if matches else None
+    check(d.precedent == (ref.tick if ref else None))
+    recent = archive.episodes[-1] if archive.episodes else None
+    ongoing = draft.grant[0] if draft.source == 'ongoing' and draft.grant else None
+    if (ongoing and recent and draft.aim and recent.goal == draft.aim and recent.tick == v.tick - 1
+            and recent.outcome not in ('blocked', 'still') and recent.relief > 0
+            and ongoing.verb not in idea.veto and (ongoing.verb, ongoing.target, ongoing.peer) not in blocked | {key}):
+        check(d.progress == recent.tick)
+    else:
+        check(d.progress is None)
+    check(d.mode in ('oppose', 'keep', 'defer', 'adopt'))
+    check((d.mode == 'oppose') == (first.verb in idea.veto or key in blocked))
+    if d.mode != 'oppose':
+        stronger = ref and ref.outcome != 'blocked' and recent and ref.relief > recent.relief
+        check((d.mode == 'keep') == (d.progress is not None and not stronger))
+        if d.mode != 'keep':
+            unexpected_loss = bool(ref and ref.tick == v.tick - 1 and ref.outcome == 'blocked'
+                                   and ref.expected and ref.expected != 'blocked' and ref.relief < 0)
+            check((d.mode == 'defer') == unexpected_loss)
+    social = any(c.peer or c.verb in ('offer', 'take', 'give') for c in idea.plan)
+    if d.mode in ('keep', 'defer') and not social:
+        check(idea.held == Work(b.key, v.tick, review.goal, b.at, (idea.plan,), (),
+                                tuple(sorted(v.tiles)), v.occupied, b.bag, idea.veto))
+    else:
+        check(idea.held is None)
+
+
 def check_record(scene, p, following, effect):
     """Check custody and observable deltas. Never run a second decision or settlement."""
     from dataclasses import replace
@@ -178,7 +220,7 @@ def check_record(scene, p, following, effect):
               and idea.work.occupied == v.occupied and idea.work.bag == b.bag and idea.work.frontier)
     check(r.considered == r.review.goal)
     suspended = tuple(t for t in old.tasks if t.goal != r.considered)
-    check(new.tasks == suspended + ((idea.work,) if idea.work else ()))
+    check(new.tasks == suspended + ((idea.pending,) if idea.pending else ()))
     selected = r.review.exchange
     if selected:
         check(r.considered == 'social' and selected in urge.exchanges and selected.peer in v.near)
@@ -240,18 +282,26 @@ def check_record(scene, p, following, effect):
         check(draft == Program(b.key, tick, 'idle', (), ''))
     # A truncated instruction needs a reason at the exact cut, not just a
     # plausible-looking 'decline' or an objection to a different action.
-    intended = idea.plan or draft.grant
+    _check_decision(b, v, old.archive, draft, r.review, idea)
+    mode = idea.decision.mode if idea.decision else None
+    override = mode in ('adopt', 'oppose')
+    intended = idea.plan if override else draft.grant
+    if mode == 'defer' and intended:
+        first, queued = idea.plan[0], intended[0]
+        if (first.verb, first.target, first.peer) == (queued.verb, queued.target, queued.peer):
+            check(not path and permit.stop)
+            denied.add((first.verb, first.target, first.peer))
     if len(path) < len(intended):
         omitted = intended[len(path)]
         # Permission expires at a social boundary, even without a veto.
         expired = bool(path and (path[0].peer or omitted.peer))
         check(expired or omitted.verb in banned or (omitted.verb, omitted.target, omitted.peer) in denied)
     if permit.source == 'thought':
-        check(path and path == idea.plan[:len(path)] and permit.aim == r.considered)
+        check(mode == 'adopt' and path and path == idea.plan[:len(path)] and permit.aim == r.considered)
     elif permit.stop:
         check(not path and not permit.aim and (denied or intended))
     else:
-        check(not idea.plan and permit.source == draft.source and permit.aim == draft.aim)
+        check(not override and permit.source == draft.source and permit.aim == draft.aim)
         check(path == draft.grant[:len(path)] and (path or not draft.grant and not denied))
     for i, c in enumerate(path):
         check(c.verb not in banned and (c.verb, c.target, c.peer) not in denied)

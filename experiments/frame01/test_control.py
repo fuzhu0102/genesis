@@ -18,7 +18,34 @@ WATER = Question('water', (), 'thinking about water')
 OPEN = Thought('N', 5, Work('N', 5, 'water', (2, 0), ((),)), (), (), 'pending', topic='water')
 
 
+def judged(t, draft, mode='adopt', progress=None, precedent=None):
+    # Deliberately handwritten: no planner or weighing call supplies an input.
+    from planning import Decision
+    return replace(t, decision=Decision(mode, t.topic, t.plan, draft, progress, precedent))
+
+
 class Control(TestCase):
+    def test_the_same_candidate_can_leave_a_previous_commitment_in_place(self):
+        self.assertIn('decision', Thought.__dataclass_fields__)
+        draft = control.Program('N', 5, 'ongoing', (PICK,), 'food')
+        route = replace(OPEN, work=None, plan=(Choice('drink', (2, 1)),))
+        keep = judged(route, draft, 'keep', progress=4)
+        self.assertEqual(keep.amend(draft, WATER), draft)
+        self.assertEqual(judged(route, draft).amend(draft, WATER).grant, route.plan)
+        for wrong in (replace(keep, plan=(STEP,)), replace(keep, plan=()),
+                      replace(keep, decision=replace(keep.decision, mode='unknown')),
+                      replace(keep, decision=replace(keep.decision, alternative=replace(draft, owner='F')))):
+            with self.assertRaises(ValueError):
+                wrong.amend(draft, WATER)
+        empty = control.Program('N', 5, 'idle', (), '')
+        self.assertEqual(judged(route, empty, 'defer', precedent=4).amend(empty, WATER), empty)
+        habit = control.Program('N', 5, 'habit', (STEP,), '')
+        same = replace(route, plan=(replace(STEP, reason='moved'),))
+        pause = judged(same, habit, 'defer', precedent=4).amend(habit, WATER)
+        self.assertTrue(pause.stop)
+        self.assertEqual(pause.interrupted, STEP.target)
+        self.assertEqual(judged(route, habit, 'defer', precedent=4).amend(habit, WATER), habit)
+
     def test_condensed_practice_cannot_claim_two_dated_memories_or_a_destination(self):
         from experience import Practice
         self.assertIn('practice', Routine.__dataclass_fields__)
@@ -74,7 +101,7 @@ class Control(TestCase):
         self.assertEqual(OPEN.amend(draft, WATER), draft)
         self.assertEqual(replace(OPEN, work=None).amend(draft, WATER), draft)
         self.assertTrue(replace(OPEN, veto=('move',)).amend(draft, WATER).stop)
-        changed = replace(OPEN, work=None, plan=(Choice('drink', (2, 1)),))
+        changed = judged(replace(OPEN, work=None, plan=(Choice('drink', (2, 1)),)), draft)
         self.assertEqual(changed.amend(draft, WATER).aim, 'water')
         self.assertEqual(changed.amend(draft, WATER).grant, changed.plan)
         self.assertEqual(replace(OPEN, veto=('pick',)).amend(draft, WATER).grant, (STEP,))
@@ -87,7 +114,7 @@ class Control(TestCase):
         self.assertTrue(stop.stop)
         self.assertEqual(stop.interrupted, STEP.target)
         for action, interrupted in ((Choice('rest'), STEP.target), (replace(STEP, reason='moved'), None)):
-            changed = replace(OPEN, work=None, plan=(action,)).amend(draft, WATER)
+            changed = judged(replace(OPEN, work=None, plan=(action,)), draft).amend(draft, WATER)
             self.assertEqual((changed.source, changed.interrupted), ('thought', interrupted))
         for wrong in (replace(OPEN, tick=4), replace(OPEN, owner='X'), replace(OPEN, plan=(STEP,)),
                       replace(OPEN, veto=('wait',)), replace(OPEN, work=replace(OPEN.work, goal='rest'))):
@@ -99,14 +126,15 @@ class Control(TestCase):
         draft = control.Program('N', 5, 'idle', (), '')
         offer = Choice('offer', peer='B')
         q = Question('social', (), 'reconsider', exchange=offer)
-        offer_now = replace(OPEN, work=None, plan=(offer, GIVE), topic='social')
+        offer_now = judged(replace(OPEN, work=None, plan=(offer, GIVE), topic='social'), draft)
         self.assertEqual(offer_now.amend(draft, q).grant, (offer,))
         for wrong in (GIVE, replace(offer, peer='C'), Choice('take', peer='B')):
-            self.assertTrue(replace(offer_now, plan=(wrong,)).amend(draft, q).stop)
-        give = replace(offer_now, plan=(GIVE,))
+            self.assertTrue(judged(replace(offer_now, plan=(wrong,)), draft).amend(draft, q).stop)
+        give = judged(replace(offer_now, plan=(GIVE,)), draft)
         selected = replace(q, exchange=GIVE)
         self.assertTrue(replace(give, rejected=(replace(GIVE, score=8),)).amend(draft, selected).stop)
         self.assertEqual(replace(give, rejected=(replace(GIVE, peer='C'),)).amend(draft, selected).grant, (GIVE,))
-        self.assertTrue(replace(give, plan=(), rejected=(GIVE,)).amend(draft, selected).stop)
-        self.assertFalse(replace(give, plan=()).amend(draft, selected).stop)
-        self.assertEqual(replace(give, topic='water', plan=(STEP, GIVE)).amend(draft, WATER).grant, (STEP,))
+        self.assertTrue(replace(give, plan=(), decision=None, rejected=(GIVE,)).amend(draft, selected).stop)
+        self.assertFalse(replace(give, plan=(), decision=None).amend(draft, selected).stop)
+        route = judged(replace(give, topic='water', plan=(STEP, GIVE)), draft)
+        self.assertEqual(route.amend(draft, WATER).grant, (STEP,))

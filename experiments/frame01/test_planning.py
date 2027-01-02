@@ -49,6 +49,19 @@ class Planning(unittest.TestCase):
         self.assertIsNone(t.work)
         self.assertEqual(t.plan, (GO, PICK, EAT))
 
+    def test_a_held_complete_solution_must_be_rechecked_and_is_still_not_a_decision(self):
+        from planning import Work, deliberate
+        # Supplied as a fact, not taken from the output of another component.
+        held = Work('Q', 1, 'food', HERE, ((GO, PICK, EAT),), (), LINE)
+        v = View(2, HERE, LINE, ())
+        for view, mind, expected in ((v, Mind(), (GO, PICK, EAT)),
+                                     (replace(v, occupied=(EAST,)), Mind(), ()),
+                                     (replace(v, tiles=LINE[:-1]), Mind(), ()),
+                                     (v, Mind(veto=('eat',)), ())):
+            result = deliberate(BODY, mind, view, 'food', held, ())
+            self.assertEqual(result.plan, expected)
+            self.assertIsNone(result.decision)
+
     def test_cannot_resume_for_someone_else_or_use_a_future(self):
         from planning import Work, deliberate
         v = View(3, HERE, LINE, ())

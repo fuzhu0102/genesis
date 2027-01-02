@@ -10,11 +10,77 @@ from frame import Body, Choice, Mind, Person, Scene, Trace, View
 from control import Program
 from motor import Skill, Motion
 from experience import Archive, Episode, Impulse
-from planning import Work, Thought
+from planning import Decision, Work, Thought
 from effects import Effect
 
 
 class ThreadTests(unittest.TestCase):
+    def test_a_deferred_drink_is_a_saved_possibility_not_a_current_order(self):
+        from agenda import Question
+        from continuity import Record, Thread, check_record
+        from experience import Attempt
+        k, at, pond = 'B', (2, 0), (1, 0)
+        drink, wait = Choice('drink', pond, reason='drank'), Choice('wait')
+        b = Body(k, at, 0, 1, thirst=8)
+        tiles = (((0, 0), '.'), (pond, '~'), (at, '.'))
+        v = View(1, at, tiles, ('A',), ((0, 0),))
+        q = Question('water', (), '')
+        draft = Program(k, 1, 'idle', (), '')
+        before = replace(draft, tick=0)
+        first = Episode(0, 'drink', pond, '~', 'blocked', -1, 'drank', context=(True, False, False, True),
+                        goal='water', changes=(0, 0, -1, 0))
+        old = (Attempt(0, drink, (0, 8, 0, 6), ''),)
+        urge = Impulse(k, 1, 'water', drink, (), (), '', '戒备')
+        prior = Record(replace(v, tick=0), replace(urge, tick=0), 'water', (),
+                       Thought(k, 0, None, (drink,), (), '', topic='water',
+                               decision=Decision('adopt', 'water', (drink,), before)),
+                       Program(k, 0, 'thought', (drink,), 'water'),
+                       Motion(k, 0, drink, Skill(k, (drink,), drink, 0, 0), 'approved'), 'drank', q, before)
+        past = (Trace(0, at, 'drink', 'blocked', expected='drank'),)
+        p = Person(b, Mind(past=past), Thread(Archive(k, (first,), (), old), Skill(k, last_tick=0), prior))
+        scene = Scene(1, ('.~.',), (p, Person(Body('A', (0, 0), 0, 1), Mind())))
+        held = Work(k, 1, 'water', at, ((drink,),), (), tiles, v.occupied)
+        d = Decision('defer', 'water', (drink,), draft, precedent=0)
+        event = Episode(1, 'wait', at, '.', 'still', 0, 'still', context=(True, True, False, True))
+        mind = Mind(past=(*past, Trace(1, at, 'wait', 'still', expected='still')))
+        skill = Skill(k, last_tick=1)
+        def inspect(decision, saved):
+            idea = Thought(k, 1, None, (drink,), (), '', topic='water', decision=decision, held=saved)
+            r = Record(v, urge, 'water', (), idea, draft, Motion(k, 1, wait, skill, 'idle'), 'still', q, draft)
+            following = Thread(Archive(k, (first, event), (), old), skill, r, (saved,) if saved else ())
+            check_record(scene, p, Person(b, mind, following), Effect(b, 'still', 1, wait))
+        inspect(d, held)
+        for wrong, saved in ((None, held), (d, None), (replace(d, mode='adopt'), None),
+                             (replace(d, precedent=1), held), (replace(d, progress=0), held),
+                             (d, replace(held, frontier=((Choice('rest'),),))), (d, replace(held, owner='A'))):
+            with self.subTest(wrong=wrong, saved=saved), self.assertRaises(ValueError):
+                inspect(wrong, saved)
+
+    def test_personal_progress_supports_keeping_but_not_a_foreign_or_invented_commitment(self):
+        import continuity
+        from agenda import Question
+        self.assertTrue(hasattr(continuity, '_check_decision'))
+        k, at = 'K', (0, 0)
+        b = Body(k, at, 6, 6, ('fruit',))
+        v = View(1, at, ((at, '+'),), ())
+        rest, eat = Choice('rest', reason='rested'), Choice('eat', reason='ate')
+        draft = Program(k, 1, 'ongoing', (eat,), 'food')
+        held = Work(k, 1, 'rest', at, ((rest,),), (), v.tiles, (), b.bag)
+        d = Decision('keep', 'rest', (rest,), draft, progress=0)
+        q = Question('rest', (), '')
+        picked = Episode(0, 'pick', at, '*', 'picked', 5, 'picked', goal='food')
+        def inspect(judgement, progress=picked):
+            t = Thought(k, 1, None, (rest,), (), '', topic='rest', decision=judgement, held=held)
+            continuity._check_decision(b, v, Archive(k, (progress,)), draft, q, t)
+        inspect(d)
+        for wrong in (None, replace(d, progress=None), replace(d, mode='adopt'), replace(d, topic='water'),
+                      replace(d, alternative=replace(draft, owner='L')), replace(d, candidate=(eat,))):
+            with self.assertRaises(ValueError):
+                inspect(wrong)
+        for bad in (replace(picked, goal='water'), replace(picked, relief=0), replace(picked, outcome='blocked')):
+            with self.assertRaises(ValueError):
+                inspect(d, bad)
+
     def test_a_veto_needs_its_source_even_when_a_saved_tree_agrees(self):
         from continuity import _check_veto
         at, step = (0, 0), Choice('move', (1, 0))
@@ -107,7 +173,9 @@ class ThreadTests(unittest.TestCase):
         attempts = (Attempt(0, drink, (0, 11, 9, 6), ''), Attempt(1, drink, (0, 3, 10, 6), 'fatigue protection'))
         def record(tick, q, source, reason):
             impulse = Impulse('K', tick, 'water', drink, (), (), 'water', '平静')
-            idea = Thought('K', tick, None, (drink,), ('rest',), '', topic='water')
+            idle = Program('K', tick, 'idle', (), '')
+            d = Decision('oppose' if q.objections else 'adopt', 'water', (drink,), idle, precedent=0)
+            idea = Thought('K', tick, None, (drink,), ('rest',), '', topic='water', decision=d)
             path = (drink,) if source == 'thought' else ()
             plan = Program('K', tick, source, path, 'water' if path else '')
             motion = Motion('K', tick, wait, Skill('K', last_tick=tick), reason)
@@ -149,8 +217,9 @@ class ThreadTests(unittest.TestCase):
             proposal = Choice(action.verb, peer=action.peer) if action.peer else None
             path = (action,) if proposal else ()
             impulse = Impulse(k, tick, topic, action, (), (), '', '', exchanges=(proposal,) if proposal else ())
-            thought = Thought(k, tick, None, path, (), '', topic=topic)
             draft = Program(k, tick, 'idle', (), '')
+            d = Decision('adopt', topic, path, draft) if path else None
+            thought = Thought(k, tick, None, path, (), '', topic=topic, decision=d)
             permit = Program(k, tick, 'thought', path, topic) if path else draft
             skill = Skill(k, path, action, tick, tick) if path else Skill(k, last_tick=tick)
             motion = Motion(k, tick, action, skill, 'approved' if path else 'idle')
@@ -181,7 +250,7 @@ class ThreadTests(unittest.TestCase):
                 after[k] = Person(end, Mind(past=(*past, Trace(1, at, action.verb, result, action.peer, forecast))), thread)
                 receipts[k] = Effect(end, result, 1, action)
             check_delta(Scene(1, ('..',), tuple(before.values())), Scene(2, ('..',), tuple(after.values())),
-                        before, after, orders, receipts, 'cognition-03')
+                        before, after, orders, receipts, 'cognition-04')
 
         # Even a valid current proposal is not evidence of a prior refusal.
         from continuity import check_record
@@ -192,7 +261,7 @@ class ThreadTests(unittest.TestCase):
         motion = Motion('A', 0, wait, Skill('A', last_tick=0), 'stopped')
         event = Episode(0, 'wait', b.at, '.', 'still', 0, 'still', context=(True, False, False, False))
         forged = replace(v, permission=stop, motion=motion, expected='still',
-                         thought=replace(v.thought, plan=(), rejected=(Choice('offer', peer='B'),)))
+                         thought=replace(v.thought, plan=(), decision=None, rejected=(Choice('offer', peer='B'),)))
         false = Thread(Archive('A', (event,)), Skill('A', last_tick=0), forged)
         other = Person(Body('B', (1, 0), 0, 0), Mind())
         still = Mind(past=(Trace(0, b.at, 'wait', 'still', expected='still'),))
@@ -202,7 +271,8 @@ class ThreadTests(unittest.TestCase):
         # A hypothetical follow-up in thought is not part of today's consent.
         first = Episode(0, 'offer', b.at, '.', 'offered', 0, 'offered', 'B', (True, False, False, False), 'social')
         history = Archive('A', (first,), (), (Attempt(0, offer, (0, 0, 0, 6), ''),))
-        plan = replace(v.thought, plan=(offer, orders['A']))
+        future = (offer, orders['A'])
+        plan = replace(v.thought, plan=future, decision=replace(v.thought.decision, candidate=future))
         written = replace(v, thought=plan)
         log = Thread(history, Skill('A', last_tick=0), written)
         speaker = Person(b, Mind(past=(Trace(0, b.at, 'offer', 'offered', 'B', 'offered'),)), log)
@@ -224,15 +294,16 @@ class ThreadTests(unittest.TestCase):
         at, eat, wait = (0, 0), Choice('eat', reason='ate'), Choice('wait')
         view = View(0, at, ((at, '.'),), ())
         plan = Program('K', 0, 'thought', (eat,), 'food')
-        idea = Thought('K', 0, None, (eat,), (), 'eat', topic='food')
+        d = Decision('adopt', 'food', (eat,), Program('K', 0, 'idle', (), ''))
+        idea = Thought('K', 0, None, (eat,), (), 'eat', topic='food', decision=d)
         impulse = Impulse('K', 0, 'food', eat, (), (), 'food', '平静')
         skill = Skill('K', last_tick=0)
 
-        def inspect(tired, reason):
+        def inspect(tired, reason, decision=d):
             b = Body('K', at, 11, tired, ('fruit',))
             p = Person(b, Mind())
             motion = Motion('K', 0, wait, skill, reason)
-            r = Record(view, impulse, 'food', (), idea, plan, motion, 'still',
+            r = Record(view, impulse, 'food', (), replace(idea, decision=decision), plan, motion, 'still',
                        Question('food', (), ''), Program('K', 0, 'idle', (), ''))
             event = Episode(0, 'wait', at, '.', 'still', 0, 'still', context=(False, True, True, False))
             archive = Archive('K', (event,), (), (Attempt(0, eat, (11, 0, tired, 6), reason),))
@@ -241,6 +312,9 @@ class ThreadTests(unittest.TestCase):
             check_record(Scene(0, ('.',), (p,)), p, after, Effect(b, 'still', 0, wait))
 
         inspect(10, 'fatigue protection')
+        for wrong in (None, replace(d, mode='keep'), replace(d, mode='defer'), replace(d, precedent=0)):
+            with self.assertRaises(ValueError):
+                inspect(10, 'fatigue protection', wrong)
         # Deleting the attempt and changing every downstream field to 'declined'
         # must not turn an otherwise unopposed instruction into a personal refusal.
         b = Body('K', at, 11, 10, ('fruit',))
@@ -283,8 +357,9 @@ class ThreadTests(unittest.TestCase):
         tiles = ((left, '.'), (dest, '.'), (at, '.'))
         def record(tick, reason, signal, occupied, plan):
             urge = Impulse(k, tick, 'explore', wait, (), (), '', '', flinch=signal)
-            idea = Thought(k, tick, None, plan, (), '', topic='explore')
             draft = Program(k, tick, 'idle', (), '')
+            d = Decision('adopt', 'explore', plan, draft, precedent=0) if plan else None
+            idea = Thought(k, tick, None, plan, (), '', topic='explore', decision=d)
             permit = Program(k, tick, 'thought', plan, 'explore') if plan else draft
             motion = Motion(k, tick, wait, Skill(k, last_tick=tick), reason)
             return Record(View(tick, at, tiles, ('A',), (occupied,)), urge, 'explore', (), idea, permit, motion,
@@ -317,7 +392,8 @@ class ThreadTests(unittest.TestCase):
         second = replace(first, tick=1, at=at)
         earlier = Program(k, 1, 'thought', (Choice('move', at),), 'explore')
         prior = Record(View(1, (1, 0), (), ()), Impulse(k, 1, 'explore', Choice('move', at), (), (), '', ''),
-                       'explore', (), Thought(k, 1, None, earlier.grant, (), '', topic='explore'), earlier,
+                       'explore', (), Thought(k, 1, None, earlier.grant, (), '', topic='explore', decision=Decision(
+                           'adopt', 'explore', earlier.grant, Program(k, 1, 'idle', (), ''))), earlier,
                        Motion(k, 1, earlier.grant[0], Skill(k), 'approved'), 'moved',
                        Question('explore', (), ''), Program(k, 1, 'idle', (), ''))
         training = Practice('.', (1, 0), 2)
@@ -362,12 +438,15 @@ class ThreadTests(unittest.TestCase):
         def row(key, action, reason, source, objections, resistance, tasks):
             record = dict(impulse=dict(proposal=action, routine=None, flinch=None), prepared=dict(source='idle'),
                           review=dict(goal='food', inquiry=None, objections=[]),
-                          thought=dict(plan=[], rejected=objections, veto=[]), permission=dict(source=source),
+                          thought=dict(plan=[], rejected=objections, veto=[], decision=None, held=None), permission=dict(source=source),
                           motion=dict(owner=key, tick=5, order=wait, reason=reason), expected='still')
             return dict(body=dict(key=key, health=6), thread=dict(record=record, resistance=resistance, tasks=tasks))
         blocked = row('A', eat, 'fatigue protection', 'thought', [], dict(attempted=eat), [dict(goal='water')])
         refused = row('B', share, 'stopped', 'decline', [share], None, [])
         distant = row('C', wait, 'idle', 'idle', [], None, [])
+        distant['thread']['record']['thought'].update(plan=[eat], decision=dict(mode='defer', precedent=4),
+                                                     held=dict(goal='food'))
+        distant['thread']['tasks'] = [dict(goal='food')]
         old = dict(body=dict(key='D', health=0), thread=None)
         snapshot = json.dumps(dict(tick=6, people=[blocked, refused, distant, old]))
         events = json.dumps(dict(effects={k:dict(tick=5, body=dict(key=k, health=6), order=wait,
@@ -378,6 +457,9 @@ class ThreadTests(unittest.TestCase):
         self.assertEqual(report['B']['rejected'], [share])
         self.assertEqual(report['C']['outcome'], 'still')
         self.assertEqual(report['C'].get('prepared'), dict(source='idle'))
+        self.assertEqual(report['C'].get('decision'), dict(mode='defer', precedent=4))
+        self.assertEqual(report['C'].get('held'), 'food')
+        self.assertIsNone(report['B']['decision'])
         self.assertIn('routine', report['C'])
         self.assertIn('flinch', report['C'])
         self.assertEqual(report['D'], {'active': False})
@@ -394,6 +476,7 @@ class ThreadTests(unittest.TestCase):
         from agenda import Question
         from experience import Attempt
         self.assertIn('tasks', Thread.__dataclass_fields__)
+        self.assertEqual(Journal.rules, 'cognition-04')
         b = Body('A', (0, 0), 5, 0)
         far = Body('C', (5, 0), 0, 0)
         rows = ('.T*...',)

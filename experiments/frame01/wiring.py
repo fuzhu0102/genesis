@@ -27,7 +27,7 @@ def trial(initial: Scene, limit: int, stop: Stop) -> dict[str, int]:
                 p = owners[key]
                 old = prior_for(p, current.tick)
                 view = sense(current, key)
-                focus = old.record.thought.work if old.record else None
+                focus = old.record.thought.pending if old.record else None
                 urge = incline(old.archive, p.body, p.mind, view, focus)
                 draft = prepare(key, current.tick, p.body.at, old.record.permission if old.record else None,
                                 old.archive.episodes[-1] if old.record else None, urge.routine)
@@ -35,9 +35,10 @@ def trial(initial: Scene, limit: int, stop: Stop) -> dict[str, int]:
                 considered = review.goal
                 work = next((t for t in old.tasks if t.goal == considered), None)
                 cues = retrieve(considered, urge.lessons[::-1])
-                idea = deliberate(p.body, p.mind, view, considered, work, cues, review.exchange)
-                tasks = retain(old.tasks, considered, idea.work)
-                intervene = idea.plan or idea.veto or idea.rejected or review.objections
+                solution = deliberate(p.body, p.mind, view, considered, work, cues, review.exchange)
+                idea = solution.weigh(p.body, view, old.archive, draft, review)
+                tasks = retain(old.tasks, considered, idea.pending)
+                intervene = idea.decision or idea.veto or idea.rejected or review.objections
                 permit = idea.amend(draft, review) if intervene else draft
                 continuing = permit.source == 'ongoing' and permit.grant == old.skill.remaining
                 motion = dispatch(p.body, p.mind, view, old.skill, None if continuing else permit.grant,
